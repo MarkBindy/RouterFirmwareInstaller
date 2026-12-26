@@ -54,6 +54,7 @@ jobs:
             echo "No changes to commit."
           else
             git commit -m "chore: refresh 4-firmware catalog and firstboot presets"
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}"
             git push
           fi
 

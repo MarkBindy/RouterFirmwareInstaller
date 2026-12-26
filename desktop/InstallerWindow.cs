@@ -213,7 +213,7 @@ namespace RouterFirmwareInstaller
             Get<Button>("WinMinButton").Click += (sender, args) => Window.WindowState = WindowState.Minimized;
             Get<Button>("WinMaxButton").Click += (sender, args) => Window.WindowState = Window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             Get<Button>("WinCloseButton").Click += (sender, args) => Window.Close();
-            Window.StateChanged += (sender, args) => { Get<Button>("WinMaxButton").Content = Window.WindowState == WindowState.Maximized ? "❐" : "□"; };
+            Window.StateChanged += (sender, args) => { var icon = Get<System.Windows.Shapes.Path>("WinMaxIcon"); icon.Data = Geometry.Parse(Window.WindowState == WindowState.Maximized ? "M 2.5,0.5 L 9.5,0.5 L 9.5,7.5 M 0.5,2.5 L 7.5,2.5 L 7.5,9.5 L 0.5,9.5 Z" : "M 0.5,0.5 L 9.5,0.5 L 9.5,9.5 L 0.5,9.5 Z"); };
             Get<Button>("GotoSshFromImage").Click += (sender, args) => { Get<RadioButton>("SshModeTab").IsChecked = true; };
             Get<Button>("GotoSshFromComplete").Click += (sender, args) => { Get<RadioButton>("SshModeTab").IsChecked = true; };
             Get<Button>("ExportImageButton").Click += async (sender, args) => await ExportImageAsync();
@@ -796,6 +796,7 @@ namespace RouterFirmwareInstaller
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
                 Background = (Brush)Window.FindResource("Panel"), Foreground = ink, FontFamily = Window.FontFamily, FontSize = Window.FontSize,
                 Language = Window.Language, UseLayoutRounding = true, SnapsToDevicePixels = true };
+            dialog.Resources.MergedDictionaries.Add(Window.Resources);
             TextOptions.SetTextFormattingMode(dialog, TextOptions.GetTextFormattingMode(Window));
             TextOptions.SetTextRenderingMode(dialog, TextOptions.GetTextRenderingMode(Window));
             TextOptions.SetTextHintingMode(dialog, TextOptions.GetTextHintingMode(Window));
@@ -1405,10 +1406,10 @@ namespace RouterFirmwareInstaller
             var panel = new StackPanel { Margin = new Thickness(20) };
             string dir = files.CacheDirectory;
             string[] cached = Directory.Exists(dir) ? Directory.GetFiles(dir) : new string[0];
-            panel.Children.Add(new TextBlock { Text = "当前会话缓存目录（" + cached.Length + " 个文件）：", Margin = new Thickness(0, 0, 0, 8) });
+            panel.Children.Add(new TextBlock { Text = "当前会话缓存目录（" + cached.Length + " 个文件）：", Foreground = (Brush)dialog.FindResource("Muted"), Margin = new Thickness(0, 0, 0, 8) });
             var box = new ListBox { Height = 200, Background = (Brush)Window.Resources["Inset"], Foreground = (Brush)Window.Resources["Ink"], BorderBrush = (Brush)Window.Resources["Stroke"], BorderThickness = new Thickness(1), ItemsSource = cached.Length == 0 ? new[] { "暂无已下载镜像" } : cached.Select(System.IO.Path.GetFileName).ToArray() };
             panel.Children.Add(box);
-            var openBtn = new Button { Content = "打开缓存文件夹", Style = (Style)Window.FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 140, Margin = new Thickness(0, 12, 0, 0) };
+            var openBtn = new Button { Content = "打开缓存文件夹", Style = (Style)dialog.FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 148, Margin = new Thickness(0, 14, 0, 0) };
             openBtn.Click += (sender, args) => { try { Process.Start("explorer.exe", dir); } catch (Win32Exception) { } };
             panel.Children.Add(openBtn);
             dialog.Content = panel;

@@ -11,6 +11,7 @@ namespace RouterFirmwareInstaller
     internal sealed class FirmwareFiles : IDisposable
     {
         private readonly string directory;
+        internal string CacheDirectory { get { return directory; } }
         private readonly HttpClient client;
 
         public FirmwareFiles()
@@ -27,7 +28,7 @@ namespace RouterFirmwareInstaller
         {
             Uri url = source.ImageUri(device, image);
             string output = Path.Combine(directory, image.name);
-            if (localFile == null && File.Exists(output))
+            if (localFile == null && File.Exists(output) && !String.IsNullOrEmpty(image.sha256))
             {
                 if (String.Equals(await Task.Run(() => HashFile(output), cancellation), image.sha256, StringComparison.OrdinalIgnoreCase))
                 {
@@ -93,7 +94,7 @@ namespace RouterFirmwareInstaller
                 }
                 sha.TransformFinalBlock(new byte[0], 0, 0);
                 if (written == 0 || (length.HasValue && written != length.Value) || (image.size > 0 && written != image.size) ||
-                    !String.Equals(ToHex(sha.Hash), image.sha256, StringComparison.OrdinalIgnoreCase))
+                    (!String.IsNullOrEmpty(image.sha256) && !String.Equals(ToHex(sha.Hash), image.sha256, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("SHA-256 校验失败，文件与所选官方镜像不符。");
             }
         }

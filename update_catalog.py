@@ -18,6 +18,7 @@ OPENWRT = 'https://downloads.openwrt.org/'
 IMMORTALWRT = 'https://downloads.immortalwrt.org/'
 ISTORE = 'https://fw.koolcenter.com/iStoreOS/'
 ISTORE_SITE = 'https://site.istoreos.com/firmware/'
+FANCHMWRT = 'https://download.ttcoder.cn/'
 OUTPUT = Path(__file__).parent / 'web' / 'catalog.json'
 SEGMENT = r'[A-Za-z0-9_-]+'
 FILE_NAME = r'[A-Za-z0-9_.+-]+'
@@ -298,11 +299,131 @@ def istore_catalog(pool):
             'indexes': [row for row, _ in results], 'devices': devices}
 
 
+
+def _fanchmwrt_image_url(model, name, oaf=False):
+    sub = 'oaf/' if oaf else ''
+    return f'{FANCHMWRT}fanchmwrt/firmware/{model}/{sub}{name}'
+
+
+def _fanchmwrt_device(model, entry=None):
+    guide = f'{FANCHMWRT}product.html?model={model}'
+    low = model.lower()
+    is_x86 = low in ('x86', 'x86-64', 'x86_64')
+    target = 'x86/64' if is_x86 else ''
+    names = []
+    if isinstance(entry, dict):
+        for k in ('name', 'title', 'modelName'):
+            v = entry.get(k)
+            if isinstance(v, str) and v.strip() and v.strip() not in names:
+                names.append(v.strip())
+    if not names:
+        names = [model.replace('_', ' ')]
+    note = ''
+    try:
+        info = json.loads(read(f'{FANCHMWRT}fanchmwrt/firmware/{model}/info.json').decode('utf-8', errors='replace'))
+        if isinstance(info, dict):
+            for k in ('title', 'name'):
+                v = info.get(k)
+                if isinstance(v, str) and v.strip() and v.strip() not in names:
+                    names.insert(0, v.strip())
+            desc = info.get('note') or info.get('description') or ''
+            if isinstance(desc, str):
+                note = desc.strip()
+    except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError, RuntimeError):
+        pass
+
+    images = []
+    for oaf, rel_path in ((False, f'fanchmwrt/firmware/{model}/files.json'), (True, f'fanchmwrt/firmware/{model}/oaf/files.json')):
+        try:
+            items = json.loads(read(FANCHMWRT + rel_path).decode('utf-8', errors='replace'))
+        except (HTTPError, URLError, TimeoutError, ConnectionError, ValueError, RuntimeError):
+            continue
+        if isinstance(items, dict):
+            items = items.get('files') or items.get('images') or []
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get('name') or '').strip()
+            if not name or name.endswith('.vmdk'):
+                continue
+            if not name.endswith(('.img.gz', '.img', '.bin', '.itb')):
+                continue
+            if '.itb' in name.lower() and not note:
+                note = '部分 mt798x 设备仅提供 .itb 格式固件，可能需要更换官方 U-Boot 后再刷入。'
+            nl = name.lower()
+            img_type = 'combined-efi' if '-combined-efi' in nl else ('combined' if '-combined' in nl else ('sysupgrade' if 'sysupgrade' in nl else 'firmware'))
+            fs = 'squashfs (预扩容)' if '-expand-root-' in nl and 'squashfs' in nl else ('ext4 (预扩容)' if '-expand-root-' in nl and 'ext4' in nl else ('squashfs' if 'squashfs' in nl else ('ext4' if 'ext4' in nl else '')))
+            ver_match = re.search(r'(\d+\.\d+\.\d+(?:-\d+\.\d+\.\d+)?)', name)
+            entry_img = {
+                'name': name,
+                'sha256': str(item.get('sha256') or '').lower(),
+                'type': img_type,
+                'url': _fanchmwrt_image_url(model, name, oaf=oaf),
+                'filesystem': fs,
+                'version': ver_match.group(1) if ver_match else str(item.get('date') or ''),
+            }
+            if isinstance(item.get('size'), int):
+                entry_img['size'] = item['size']
+            images.append(entry_img)
+
+    images.sort(key=lambda x: (x.get('version', ''), 1 if '预扩容' in x.get('filesystem', '') else 0, x.get('name', '')), reverse=True)
+    return {
+        'id': model,
+        'target': target,
+        'names': names,
+        'boards': [],
+        'images': images,
+        'source': FANCHMWRT,
+        'guide': guide,
+        'installNote': note,
+    }
+
+
+def fanchmwrt_catalog(pool):
+    """Parse the FanchmWrt JSON download index at download.ttcoder.cn."""
+    raw = read(FANCHMWRT + 'index.json')
+    data = json.loads(raw.decode('utf-8', errors='replace'))
+    entries = []
+    if isinstance(data, dict):
+        for k in ('devices', 'models', 'products', 'items', 'list'):
+            if isinstance(data.get(k), list):
+                entries = data[k]
+                break
+    elif isinstance(data, list):
+        entries = data
+
+    by_id = {}
+    for item in entries:
+        if isinstance(item, str):
+            mid = item.strip()
+            if mid:
+                by_id[mid] = None
+        elif isinstance(item, dict):
+            mid = str(item.get('id') or item.get('model') or item.get('slug') or item.get('key') or '').strip()
+            if mid:
+                by_id[mid] = item
+
+    def rank(mid):
+        low = mid.lower()
+        return (0 if low in ('x86', 'x86-64', 'x86_64') else 1, low)
+
+    ordered = sorted(by_id.keys(), key=rank)
+    devices = list(pool.map(lambda m: _fanchmwrt_device(m, by_id[m]), ordered))
+    return {
+        'base': FANCHMWRT,
+        'site': FANCHMWRT,
+        'sourceSha256': hashlib.sha256(raw).hexdigest(),
+        'devices': devices,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--openwrt', help='指定 OpenWrt 正式版，例如 25.12.6。默认从官网首页读取稳定版。')
     parser.add_argument('--immortalwrt', help='指定 ImmortalWrt 正式版，默认使用官方选择器的稳定版。')
-    parser.add_argument('--only', choices=('openwrt', 'istore', 'immortalwrt'), help='仅更新指定来源，保留本地目录的其他来源。')
+    parser.add_argument('--only', choices=('openwrt', 'istore', 'immortalwrt', 'fanchmwrt'), help='仅更新指定来源，保留本地目录的其他来源。')
     args = parser.parse_args()
     for flag in ('openwrt', 'immortalwrt'):
         version = getattr(args, flag)
@@ -322,6 +443,9 @@ def main():
         if not args.only or args.only == 'immortalwrt':
             catalog['immortalwrt'] = release_catalog(pool, IMMORTALWRT, args.immortalwrt or stable_immortalwrt())
             refreshed.append('immortalwrt')
+        if not args.only or args.only == 'fanchmwrt':
+            catalog['fanchmwrt'] = fanchmwrt_catalog(pool)
+            refreshed.append('fanchmwrt')
     catalog['generated'] = datetime.now().astimezone().isoformat(timespec='seconds')
     temp = OUTPUT.with_suffix('.tmp')
     temp.write_text(json.dumps(catalog, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
@@ -331,6 +455,8 @@ def main():
         if family == 'istore':
             verified = sum(bool(device['images']) for device in source['devices'])
             print(f"iStoreOS: {source['siteEntries']} website entries, {len(source['devices'])} searchable, {verified} with SHA-256")
+        elif family == 'fanchmwrt':
+            print(f"FanchmWrt: {len(source['devices'])} models indexed from {source['site']}")
         else:
             print(f"{family} {source['version']}: {len(source['targets'])} targets, {len(source['devices'])} profiles")
 

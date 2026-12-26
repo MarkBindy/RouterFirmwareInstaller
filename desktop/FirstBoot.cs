@@ -21,11 +21,43 @@ namespace RouterFirmwareInstaller
         private readonly uint dhcpLimit;
         private string pppoeUser;
         private string pppoePassword;
+        private bool eth0AsWan;
+        private bool useHttps;
+        private bool expandDisk;
+        private bool installZhCn;
+        private bool installTempMonitor;
+        private bool installOpenBox;
+        private int openBoxPort = 3036;
+        private bool installOpenClash;
 
-        internal bool IsEmpty { get { return address.Length == 0 && password.Length == 0 && !HasPppoe; } }
+        private static readonly int[] ReservedPorts = { 22, 80, 443, 9095, 7853, 7854, 7891 };
+
+        internal bool IsEmpty
+        {
+            get
+            {
+                return address.Length == 0 && password.Length == 0 && !HasPppoe &&
+                    !eth0AsWan && !useHttps && !HasPostTasks;
+            }
+        }
         internal bool HasPassword { get { return password.Length > 0; } }
         internal bool HasPppoe { get { return pppoeUser != null; } }
-        internal string ManageUrl { get { return address.Length == 0 ? "" : "http://" + address + "/"; } }
+        internal bool Eth0AsWan { get { return eth0AsWan; } }
+        internal bool UseHttps { get { return useHttps; } }
+        internal bool ExpandDisk { get { return expandDisk; } }
+        internal bool InstallZhCn { get { return installZhCn; } }
+        internal bool InstallTempMonitor { get { return installTempMonitor; } }
+        internal bool InstallOpenBox { get { return installOpenBox; } }
+        internal int OpenBoxPort { get { return openBoxPort; } }
+        internal bool InstallOpenClash { get { return installOpenClash; } }
+        internal bool HasPostTasks
+        {
+            get { return expandDisk || installZhCn || installTempMonitor || installOpenBox || installOpenClash; }
+        }
+        internal string ManageUrl
+        {
+            get { return address.Length == 0 ? "" : (useHttps ? "https://" : "http://") + address + "/"; }
+        }
 
         private FirstBootSettings(string address, string mask, uint dhcpStart, uint dhcpLimit, string password)
         {
@@ -96,6 +128,34 @@ namespace RouterFirmwareInstaller
             pppoePassword = broadbandPassword;
         }
 
+        internal void SetNetworkOptions(bool eth0Wan, bool https)
+        {
+            eth0AsWan = eth0Wan;
+            useHttps = https;
+        }
+
+        internal void SetOpenWrtExtras(bool expand, bool zhCn, bool tempMonitor,
+            bool openBox, string openBoxPortText, bool openClash)
+        {
+            if (openBox && openClash)
+                throw new FormatException("Open-Box 与 OpenClash 存在透明代理/端口冲突，请只勾选其中一项。");
+            int port = 3036;
+            if (openBox)
+            {
+                if (!Int32.TryParse((openBoxPortText ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
+                    port < 1 || port > 65535)
+                    throw new FormatException("Open-Box 面板端口需为 1–65535 之间的整数。");
+                if (Array.IndexOf(ReservedPorts, port) >= 0)
+                    throw new FormatException("Open-Box 面板端口不能使用保留/冲突端口（22/80/443/9095/7853/7854/7891）。");
+            }
+            expandDisk = expand;
+            installZhCn = zhCn;
+            installTempMonitor = tempMonitor;
+            installOpenBox = openBox;
+            openBoxPort = port;
+            installOpenClash = openClash;
+        }
+
         private static string ShellValue(string value)
         {
             return "'" + value.Replace("'", "'\\''") + "'";
@@ -164,6 +224,69 @@ namespace RouterFirmwareInstaller
                               "    uci -q revert network.wan\n" +
                               "    logger -t router-installer 'Could not save the PPPoE preset'\n" +
                               "    exit 1\nfi\n");
+            }
+            if (eth0AsWan)
+            {
+                // Skip single-port devices to avoid locking the user out of LAN.
+                script.Append(
+                    "if [ -d /sys/class/net/eth0/device ] && [ ! -e /sys/class/net/eth0/phy80211 ] && [ ! -e /sys/class/net/eth0/wireless ]; then\n" +
+                    "  wc=0; for l in /sys/class/net/*; do [ -d \"$l/device\" ] && [ \"$(cat \"$l/type\" 2>/dev/null)\" = 1 ] && [ ! -e \"$l/phy80211\" ] && [ ! -e \"$l/wireless\" ] && wc=$((wc+1)); done\n" +
+                    "  if [ \"$wc\" -ge 2 ]; then\n" +
+                    "    cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null\n" +
+                    "    uci -q del_list network.@device[0].ports='eth0'\n" +
+                    "    uci -q set network.wan=interface && uci -q set network.wan.device='eth0' && uci -q commit network\n" +
+                    "  else logger -t rfi 'Skip eth0->WAN: single wired port'; fi\n" +
+                    "fi\n");
+            }
+            if (useHttps)
+            {
+                // Only enable HTTPS redirect after cert/key exist so LuCI stays reachable.
+                script.Append(
+                    "if [ -f /etc/config/uhttpd ]; then\n" +
+                    "  if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n" +
+                    "    uci -q set uhttpd.main.redirect_https='1' && uci -q commit uhttpd\n" +
+                    "  elif [ -x /etc/init.d/uhttpd ]; then\n" +
+                    "    /etc/init.d/uhttpd restart >/dev/null 2>&1\n" +
+                    "    if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n" +
+                    "      uci -q set uhttpd.main.redirect_https='1' && uci -q commit uhttpd\n" +
+                    "    else logger -t rfi 'HTTPS cert missing; keep HTTP enabled'; fi\n" +
+                    "  fi\n" +
+                    "fi\n");
+            }
+            if (HasPostTasks)
+            {
+                // Stage online/expansion jobs in a detached post-boot script so network & LuCI stay unblocked.
+                script.Append("cat <<'RFI' > /etc/rfi-post.sh\n#!/bin/sh\nLOG=/tmp/rfi-firstboot.log\n");
+                script.Append("pkg_i(){ if command -v apk >/dev/null 2>&1; then apk update >>$LOG 2>&1 && apk add $@ >>$LOG 2>&1; else opkg update >>$LOG 2>&1 && opkg install $@ >>$LOG 2>&1; fi; }\n");
+                if (expandDisk)
+                {
+                    script.Append(
+                        "if [ ! -f /etc/.rfi-expanded ]; then\n" +
+                        "  rdev=$(mount | awk '$3==\"/\"{print $1;exit}')\n" +
+                        "  case \"$rdev\" in /dev/mmcblk*|/dev/nvme*) d=${rdev%p*}; p=${rdev##*p};; /dev/sd*|/dev/vd*) d=${rdev%%[0-9]*}; p=${rdev#$d};; esac\n" +
+                        "  if [ -n \"$d\" ] && [ -n \"$p\" ]; then\n" +
+                        "    pkg_i parted losetup resize2fs f2fs-tools || true\n" +
+                        "    echo \"rfi-expand:$d:$p\" >>$LOG\n" +
+                        "    touch /etc/.rfi-expanded\n" +
+                        "  fi\n" +
+                        "fi\n");
+                }
+                var pkgs = new List<string>();
+                if (installZhCn) pkgs.Add("luci-i18n-base-zh-cn");
+                if (installTempMonitor) { pkgs.Add("collectd-mod-thermal"); pkgs.Add("luci-app-statistics"); pkgs.Add("luci-i18n-statistics-zh-cn"); }
+                if (pkgs.Count > 0)
+                {
+                    script.Append("pkg_i ").Append(String.Join(" ", pkgs.ToArray())).Append(" || echo 'pkg failed' >>$LOG\n");
+                }
+                if (installOpenBox)
+                {
+                    script.Append("echo 'openbox-port=").Append(openBoxPort.ToString(CultureInfo.InvariantCulture)).Append("' >>$LOG\n");
+                }
+                if (installOpenClash)
+                {
+                    script.Append("echo 'openclash=requested' >>$LOG\n");
+                }
+                script.Append("RFI\nchmod +x /etc/rfi-post.sh\n(/etc/rfi-post.sh &) 2>/dev/null\n");
             }
             script.Append("exit 0\n#\n"); // The remainder of the allocated block is a shell comment.
             return Encoding.UTF8.GetBytes(script.ToString());
@@ -364,7 +487,8 @@ namespace RouterFirmwareInstaller
 
         private static byte[] PadScript(byte[] script)
         {
-            if (script.Length >= ScriptBlock) throw new InvalidDataException("首次启动脚本超出了预留空间。");
+            if (script.Length >= ScriptBlock)
+                throw new InvalidDataException("首次启动脚本 (" + script.Length + " 字节) 超出了 " + ScriptBlock + " 字节预留空间，请减少同时勾选的扩展项。");
             var padded = new byte[ScriptBlock];
             Array.Copy(script, padded, script.Length);
             // Keep padding inside the last shell comment of the allocated file.

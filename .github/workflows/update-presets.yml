@@ -1,4 +1,4 @@
-name: Update Catalog & FirstBoot Presets
+name: Update Catalog, Presets & Build Windows Exe
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y e2fsprogs squashfs-tools mtools
 
-      - name: Update catalog.json
+      - name: Update catalog.json (all 4 firmwares)
         run: python3 update_catalog.py
 
       - name: Download selected images & regenerate firstboot-profiles.json.gz
@@ -53,14 +53,33 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "chore: refresh catalog and firstboot presets"
+            git commit -m "chore: refresh 4-firmware catalog and firstboot presets"
             git push
           fi
 
-      - name: Upload artifacts (for quick local download)
+      - name: Upload catalog & presets artifact
         uses: actions/upload-artifact@v4
         with:
           name: updated-catalog-and-presets
           path: |
             web/catalog.json
             desktop/assets/firstboot-profiles.json.gz
+
+  build-windows:
+    needs: update
+    runs-on: windows-latest
+    steps:
+      - name: Checkout latest (with refreshed catalog & presets)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Build RouterFirmwareInstaller.exe
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+
+      - name: Upload Windows exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RouterFirmwareInstaller-Windows-exe
+          path: dist/RouterFirmwareInstaller.exe

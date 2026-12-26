@@ -27,16 +27,18 @@ jobs:
         run: |
           mkdir -p /tmp/rfi-images
           python3 - << 'EOF'
-          import sys, urllib.request
+          import json, sys, urllib.request
           from pathlib import Path
           sys.path.insert(0, 'desktop/assets')
           import generate_presets as gp
 
+          catalog = json.loads(Path('web/catalog.json').read_text(encoding='utf-8'))
           out_dir = Path('/tmp/rfi-images')
           for family, device, image in gp.selected_images():
+              url = image.get('url') or f"{catalog[family]['base']}{device['target']}/{image['name']}"
               dest = out_dir / image['name']
-              print(f'Downloading [{family}] {image["name"]} ...', flush=True)
-              req = urllib.request.Request(image['url'], headers={'User-Agent': 'RouterFirmwareInstaller/1.0'})
+              print(f'Downloading [{family}] {url}', flush=True)
+              req = urllib.request.Request(url, headers={'User-Agent': 'RouterFirmwareInstaller/1.0'})
               with urllib.request.urlopen(req, timeout=180) as resp, dest.open('wb') as f:
                   while chunk := resp.read(1024 * 1024):
                       f.write(chunk)

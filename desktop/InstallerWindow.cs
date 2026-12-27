@@ -523,11 +523,12 @@ namespace RouterFirmwareInstaller
         private void SetDropHighlight(bool active)
         {
             bool validated = readyImage != null;
-            dropZone.BorderBrush = active ? accent : validated ? success : (Brush)Window.FindResource("ControlStroke");
-            dropZone.Background = (Brush)Window.FindResource(active ? "Hover" : validated ? "ReadySurface" : "Inset");
-            Label("DropTitle").Text = active ? "松开后校验此镜像" : validated ? "SHA-256 校验通过" : "已有镜像？拖到这里";
-            Label("DropTitle").Foreground = active ? accent : validated ? success : ink;
-            Get<Rectangle>("ProgressFill").Fill = validated ? success : accent;
+            bool hasUpstreamSha = Image != null && !String.IsNullOrEmpty(Image.sha256);
+            dropZone.BorderBrush = active ? accent : validated ? (hasUpstreamSha ? success : accent) : (Brush)Window.FindResource("ControlStroke");
+            dropZone.Background = (Brush)Window.FindResource(active ? "Hover" : validated ? (hasUpstreamSha ? "ReadySurface" : "Inset") : "Inset");
+            Label("DropTitle").Text = active ? "松开后校验此镜像" : validated ? (hasUpstreamSha ? "SHA-256 校验通过" : "已就绪（未提供上游 SHA-256）") : "已有镜像？拖到这里";
+            Label("DropTitle").Foreground = active ? accent : validated ? (hasUpstreamSha ? success : muted) : ink;
+            Get<Rectangle>("ProgressFill").Fill = validated ? (hasUpstreamSha ? success : accent) : accent;
         }
 
         private void HighlightDrop(object sender, DragEventArgs args)

@@ -123,7 +123,7 @@ export function assess({family, source, device, probe, boot, filesystem, reviewe
   } else if (family === 'istore') {
     images = device.images;
   } else {
-    images = device.images.filter(image => ['factory', 'sdcard', 'combined', 'combined-efi'].includes(image.type));
+    images = device.images.filter(image => ['factory', 'sdcard', 'combined', 'combined-efi'].includes(image.type) || (image.type === 'firmware' && /\.img(?:\.gz)?$/i.test(image.name)));
     if (['rockchip/armv8', 'bcm27xx/bcm2711', 'bcm27xx/bcm2712'].includes(device.target) && !images.length) {
       images = device.images.filter(image => image.type === 'sysupgrade' && image.name.endsWith('.img.gz'));
     }

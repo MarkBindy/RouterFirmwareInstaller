@@ -150,8 +150,11 @@ namespace RouterFirmwareInstaller
             };
             Get<Grid>("LayoutRoot").SizeChanged += (sender, args) =>
             {
+                double catalogWidth = args.NewSize.Width < 1040 ? 320 : 380;
                 var grid = (ColumnDefinition)Window.FindName("CatalogColumn");
-                grid.Width = new GridLength(args.NewSize.Width < 1040 ? 320 : 380);
+                grid.Width = new GridLength(catalogWidth);
+                var spacer = (ColumnDefinition)Window.FindName("TitleCatalogSpacer");
+                if (spacer != null) spacer.Width = new GridLength(catalogWidth + 22);
             };
             Window.PreviewKeyDown += (sender, args) =>
             {
@@ -251,18 +254,12 @@ namespace RouterFirmwareInstaller
             Get<CheckBox>("FirstBootEth0Wan").Unchecked += (sender, args) => UpdateActions();
             Get<CheckBox>("FirstBootHttps").Checked += (sender, args) => UpdateActions();
             Get<CheckBox>("FirstBootHttps").Unchecked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootExpandDisk").Checked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootExpandDisk").Unchecked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootZhCn").Checked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootZhCn").Unchecked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootTempMonitor").Checked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootTempMonitor").Unchecked += (sender, args) => UpdateActions();
-            var openBox = Get<CheckBox>("FirstBootOpenBox");
-            openBox.Checked += (sender, args) => { Show("OpenBoxPortRow", true); UpdateActions(); };
-            openBox.Unchecked += (sender, args) => { Show("OpenBoxPortRow", false); UpdateActions(); };
-            Get<TextBox>("OpenBoxPort").TextChanged += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootOpenClash").Checked += (sender, args) => UpdateActions();
-            Get<CheckBox>("FirstBootOpenClash").Unchecked += (sender, args) => UpdateActions();
+            Get<Button>("GotoSshFromFirstBoot").Click += (sender, args) => { Get<RadioButton>("SshModeTab").IsChecked = true; };
+            var sshOpenBox = Get<CheckBox>("SshInitOpenBox");
+            var sshOpenClash = Get<CheckBox>("SshInitOpenClash");
+            sshOpenBox.Checked += (sender, args) => { Show("SshOpenBoxPortRow", true); if (sshOpenClash.IsChecked == true) sshOpenClash.IsChecked = false; };
+            sshOpenBox.Unchecked += (sender, args) => { Show("SshOpenBoxPortRow", false); };
+            sshOpenClash.Checked += (sender, args) => { if (sshOpenBox.IsChecked == true) sshOpenBox.IsChecked = false; };
             download.Click += async (sender, args) => await PrepareAsync(null);
             import.Click += async (sender, args) =>
             {
@@ -396,15 +393,7 @@ namespace RouterFirmwareInstaller
             Get<CheckBox>("FirstBootPppoe").IsChecked = false;
             Get<CheckBox>("FirstBootEth0Wan").IsChecked = false;
             Get<CheckBox>("FirstBootHttps").IsChecked = false;
-            Get<CheckBox>("FirstBootExpandDisk").IsChecked = false;
-            Get<CheckBox>("FirstBootZhCn").IsChecked = false;
-            Get<CheckBox>("FirstBootTempMonitor").IsChecked = false;
-            Get<CheckBox>("FirstBootOpenBox").IsChecked = false;
-            Get<TextBox>("OpenBoxPort").Text = "3036";
-            Show("OpenBoxPortRow", false);
-            Get<CheckBox>("FirstBootOpenClash").IsChecked = false;
             Show("FirstBootBroadband", FirstBootImage.SupportsPppoe(Image));
-            Show("FirstBootOpenWrtExtras", Source == catalog.openwrt);
             Show("FirstBootFields", false);
             bool fbSupported = FirstBootImage.Supports(Image);
             Show("FirstBootPane", fbSupported);
@@ -425,16 +414,6 @@ namespace RouterFirmwareInstaller
                 entered.SetNetworkOptions(
                     Get<CheckBox>("FirstBootEth0Wan").IsChecked == true,
                     Get<CheckBox>("FirstBootHttps").IsChecked == true);
-                if (Source == catalog.openwrt)
-                {
-                    entered.SetOpenWrtExtras(
-                        Get<CheckBox>("FirstBootExpandDisk").IsChecked == true,
-                        Get<CheckBox>("FirstBootZhCn").IsChecked == true,
-                        Get<CheckBox>("FirstBootTempMonitor").IsChecked == true,
-                        Get<CheckBox>("FirstBootOpenBox").IsChecked == true,
-                        Get<TextBox>("OpenBoxPort").Text,
-                        Get<CheckBox>("FirstBootOpenClash").IsChecked == true);
-                }
                 if (!entered.IsEmpty) settings = entered;
                 return true;
             }
@@ -466,12 +445,7 @@ namespace RouterFirmwareInstaller
                 settings.HasPassword ? "首次启动时更新后台密码" : null,
                 settings.HasPppoe ? "已预设宽带拨号" : null,
                 settings.Eth0AsWan ? "eth0 设为 WAN" : null,
-                settings.UseHttps ? "HTTPS 访问后台" : null,
-                settings.ExpandDisk ? "磁盘扩容" : null,
-                settings.InstallZhCn ? "中文语言包" : null,
-                settings.InstallTempMonitor ? "温度监控" : null,
-                settings.InstallOpenBox ? "Open-Box:" + settings.OpenBoxPort : null,
-                settings.InstallOpenClash ? "OpenClash" : null
+                settings.UseHttps ? "HTTPS 访问后台" : null
             }.Where(line => line != null));
         }
 
@@ -733,6 +707,13 @@ namespace RouterFirmwareInstaller
             var disk = media.SelectedItem as MediaDisk;
             if (!write.IsEnabled || Busy || disk == null || readyImage == null || Image == null ||
                 !TryReadFirstBoot(out settings, out problem)) return;
+            if (String.IsNullOrEmpty(Image.sha256))
+            {
+                var warn = MessageBox.Show(Window,
+                    "该镜像未提供发布者上游 SHA-256 校验值（常见于第三方固件目录）。\n仅传输链路由 HTTPS 保护，无法验证上游镜像完整性。\n\n确定仍要继续写入吗？",
+                    "未提供上游校验值", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (warn != MessageBoxResult.Yes) return;
+            }
             writing = true;
             UpdateActions();
             bool rescan = false;
@@ -1091,6 +1072,20 @@ namespace RouterFirmwareInstaller
             SyncWorkspaceVisibility();
         }
 
+        private static bool IsSafeSshHost(string host)
+        {
+            if (String.IsNullOrEmpty(host) || host.Length > 253 || host.StartsWith("-", StringComparison.Ordinal)) return false;
+            System.Net.IPAddress ip;
+            if (System.Net.IPAddress.TryParse(host, out ip)) return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(host, @"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\z");
+        }
+
+        private static bool IsSafeSshUser(string user)
+        {
+            if (String.IsNullOrEmpty(user) || user.Length > 64 || user.StartsWith("-", StringComparison.Ordinal)) return false;
+            return System.Text.RegularExpressions.Regex.IsMatch(user, @"\A[A-Za-z0-9._-]+\z");
+        }
+
         private bool TryBuildSshCommand(out string command, out string args, out string feedback)
         {
             command = null;
@@ -1099,14 +1094,14 @@ namespace RouterFirmwareInstaller
             string user = Get<TextBox>("SshUser").Text.Trim();
             string portText = Get<TextBox>("SshPort").Text.Trim();
             int port;
-            if (String.IsNullOrEmpty(host) || host.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '"', '\'' }) >= 0)
+            if (!IsSafeSshHost(host))
             {
-                feedback = "请填写有效的主机 IP 或域名。";
+                feedback = "主机格式无效：仅允许 IPv4、IPv6 或不含特殊字符的域名。";
                 return false;
             }
-            if (String.IsNullOrEmpty(user) || user.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '"', '\'' }) >= 0)
+            if (!IsSafeSshUser(user))
             {
-                feedback = "请填写有效的 SSH 用户名（通常为 root）。";
+                feedback = "SSH 用户名格式无效：仅允许字母、数字、下划线、点或连字符（且不能以连字符开头）。";
                 return false;
             }
             if (!Int32.TryParse(portText, out port) || port < 1 || port > 65535)
@@ -1197,11 +1192,35 @@ namespace RouterFirmwareInstaller
                 {
                     string target = picker.FileName;
                     string digest = staged.Digest;
-                    await Task.Run(() => File.Copy(staged.Path, target, true));
-                    try { File.WriteAllText(target + ".sha256", digest + "  " + System.IO.Path.GetFileName(target) + "\n"); } catch (IOException) { }
-                    SetStatus("已导出映像文件（含 SHA-256 校验文件）：" + System.IO.Path.GetFileName(target), success);
+                    string tmpTarget = target + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+                    try
+                    {
+                        await Task.Run(() =>
+                        {
+                            File.Copy(staged.Path, tmpTarget, true);
+                            string copiedDigest = FirmwareFiles.HashFile(tmpTarget);
+                            if (!String.IsNullOrEmpty(digest) && !String.Equals(copiedDigest, digest, StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidDataException("导出文件 SHA-256 复核失败。");
+                            if (File.Exists(target)) File.Replace(tmpTarget, target, null);
+                            else File.Move(tmpTarget, target);
+                        });
+                    }
+                    finally
+                    {
+                        if (File.Exists(tmpTarget)) { try { File.Delete(tmpTarget); } catch (IOException) { } }
+                    }
+                    string shaHeader = String.IsNullOrEmpty(Image.sha256) ? "# 未提供发布者上游 SHA-256，以下为本地计算值\n" : "";
+                    bool shaSaved = false;
+                    try { File.WriteAllText(target + ".sha256", shaHeader + digest + "  " + System.IO.Path.GetFileName(target) + "\n"); shaSaved = true; }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    SetStatus(shaSaved
+                        ? "已导出映像文件（含 SHA-256 校验文件）：" + System.IO.Path.GetFileName(target)
+                        : "已导出映像文件，但 .sha256 校验文件写入失败：" + System.IO.Path.GetFileName(target), shaSaved ? success : muted);
                     MessageBox.Show(Window,
-                        "已成功导出可直接刷写的映像文件：\n" + target + "\n\nSHA-256: " + digest + "\n\n可用于写入内置 SSD/eMMC、dd、Etcher 或导入 PVE/ESXi 虚拟机。",
+                        "已成功导出可直接刷写的映像文件：\n" + target + "\n\nSHA-256: " + digest +
+                        (shaSaved ? "" : "\n\n[提示] .sha256 校验文件未能写入（请检查目录权限）。") +
+                        "\n\n可用于写入内置 SSD/eMMC、dd、Etcher 或导入 PVE/ESXi 虚拟机。",
                         "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
@@ -1229,7 +1248,7 @@ namespace RouterFirmwareInstaller
             string host = Get<TextBox>("SshHost").Text.Trim();
             string portText = Get<TextBox>("SshPort").Text.Trim();
             int port;
-            if (String.IsNullOrEmpty(host) || !Int32.TryParse(portText, out port) || port < 1 || port > 65535)
+            if (!IsSafeSshHost(host) || !Int32.TryParse(portText, out port) || port < 1 || port > 65535)
             {
                 Label("SshFeedback").Foreground = error;
                 Label("SshFeedback").Text = "请填写有效的主机 IP/域名和端口（1–65535）。";
@@ -1268,15 +1287,41 @@ namespace RouterFirmwareInstaller
             bool zhCn = Get<CheckBox>("SshInitZhCn").IsChecked == true;
             bool temp = Get<CheckBox>("SshInitTemp").IsChecked == true;
             bool expand = Get<CheckBox>("SshInitExpand").IsChecked == true;
+            bool openBox = Get<CheckBox>("SshInitOpenBox").IsChecked == true;
+            bool openClash = Get<CheckBox>("SshInitOpenClash").IsChecked == true;
+            if (openBox && openClash)
+            {
+                Label("SshInitFeedback").Foreground = error;
+                Label("SshInitFeedback").Text = "Open-Box 与 OpenClash 存在透明代理/端口冲突，请只勾选其中一项。";
+                return;
+            }
+            int openBoxPort = 3036;
+            if (openBox)
+            {
+                string portText = Get<TextBox>("SshOpenBoxPort").Text.Trim();
+                int[] reserved = { 22, 80, 443, 9095, 7853, 7854, 7891 };
+                if (!Int32.TryParse(portText, out openBoxPort) || openBoxPort < 1 || openBoxPort > 65535)
+                {
+                    Label("SshInitFeedback").Foreground = error;
+                    Label("SshInitFeedback").Text = "Open-Box 面板端口需为 1–65535 之间的整数。";
+                    return;
+                }
+                if (Array.IndexOf(reserved, openBoxPort) >= 0)
+                {
+                    Label("SshInitFeedback").Foreground = error;
+                    Label("SshInitFeedback").Text = "Open-Box 面板端口不能使用保留/冲突端口（22/80/443/9095/7853/7854/7891）。";
+                    return;
+                }
+            }
 
-            if (!dryRun && lanIp.Length == 0 && !eth0Wan && !https && !zhCn && !temp && !expand)
+            if (!dryRun && lanIp.Length == 0 && !eth0Wan && !https && !zhCn && !temp && !expand && !openBox && !openClash)
             {
                 Label("SshInitFeedback").Foreground = muted;
                 Label("SshInitFeedback").Text = "请先勾选至少一项操作（或填写新 LAN IP）。";
                 return;
             }
 
-            string script = BuildSshInitScript(lanIp, eth0Wan, https, zhCn, temp, expand, dryRun);
+            string script = BuildSshInitScript(lanIp, eth0Wan, https, zhCn, temp, expand, openBox, openBoxPort, openClash, dryRun);
             if (copyOnly)
             {
                 Clipboard.SetText(script);
@@ -1288,7 +1333,7 @@ namespace RouterFirmwareInstaller
             string host = Get<TextBox>("SshHost").Text.Trim();
             string user = Get<TextBox>("SshUser").Text.Trim();
             int port;
-            if (String.IsNullOrEmpty(host) || String.IsNullOrEmpty(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+            if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
             {
                 Label("SshInitFeedback").Foreground = error;
                 Label("SshInitFeedback").Text = "请先在上方填写有效的 SSH 主机、端口和用户名。";
@@ -1305,24 +1350,40 @@ namespace RouterFirmwareInstaller
                 return;
             }
 
-            string b64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(script));
-            string remoteCmd = "sh -c 'echo " + b64 + " | (base64 -d 2>/dev/null || openssl base64 -d -A) | sh'";
+            string gzB64;
+            using (var ms = new MemoryStream())
+            {
+                using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+                {
+                    byte[] raw = System.Text.Encoding.UTF8.GetBytes(script);
+                    gz.Write(raw, 0, raw.Length);
+                }
+                gzB64 = Convert.ToBase64String(ms.ToArray());
+            }
+            string remoteCmd = "sh -c 'echo " + gzB64 + " | (base64 -d 2>/dev/null || openssl base64 -d -A) | (gzip -dc 2>/dev/null || zcat) | sh'";
+            string cmdArgs = "/k ssh -t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
+            if (cmdArgs.Length > 7900)
+            {
+                Label("SshInitFeedback").Foreground = error;
+                Label("SshInitFeedback").Text = "生成的命令行过长（" + cmdArgs.Length + " 字符），请使用「复制脚本」手动执行。";
+                return;
+            }
             try
             {
-                Process.Start(new ProcessStartInfo("cmd.exe", "/k ssh -t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs) { UseShellExecute = true });
                 Label("SshInitFeedback").Foreground = success;
                 Label("SshInitFeedback").Text = dryRun
                     ? "已在终端启动自动预检：输入密码后会自动检测系统/依赖/冲突（不会改动配置）。"
                     : "已在终端启动全自动初始化：输入密码后将自动完成预检与所选配置（无需手动粘贴）。";
             }
-            catch (Win32Exception failure)
+            catch (Exception failure)
             {
                 Label("SshInitFeedback").Foreground = error;
                 Label("SshInitFeedback").Text = "启动系统终端失败：" + failure.Message;
             }
         }
 
-        private static string BuildSshInitScript(string lanIp, bool eth0Wan, bool https, bool zhCn, bool temp, bool expand, bool dryRun)
+        private static string BuildSshInitScript(string lanIp, bool eth0Wan, bool https, bool zhCn, bool temp, bool expand, bool openBox, int openBoxPort, bool openClash, bool dryRun)
         {
             var sb = new System.Text.StringBuilder();
             sb.Append("set -u\n");
@@ -1332,14 +1393,85 @@ namespace RouterFirmwareInstaller
             sb.Append("[ -r /etc/openwrt_release ] && grep -E '^(DISTRIB_ID|DISTRIB_RELEASE|DISTRIB_TARGET|DISTRIB_ARCH)=' /etc/openwrt_release || uname -a\n");
             sb.Append("PKG=''; command -v apk >/dev/null 2>&1 && PKG=apk || { command -v opkg >/dev/null 2>&1 && PKG=opkg; }\n");
             sb.Append("echo \"[INFO] 包管理器: ${PKG:-未找到}\"\n");
-            sb.Append("ONLINE=0; ping -c1 -W2 223.5.5.5 >/dev/null 2>&1 && ONLINE=1\n");
+            sb.Append("ONLINE=0; (ping -c1 -W2 223.5.5.5 >/dev/null 2>&1 || ping -c1 -W2 119.29.29.29 >/dev/null 2>&1) && ONLINE=1\n");
             sb.Append("echo \"[INFO] 外网连通性: $([ \"$ONLINE\" = 1 ] && echo '正常' || echo '离线')\"\n");
             sb.Append("FREE_KB=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}'); [ -n \"${FREE_KB:-}\" ] || FREE_KB=$(df -k / | awk 'NR==2{print $4}')\n");
             sb.Append("echo \"[INFO] 可用空间: ${FREE_KB:-0} KiB\"\n");
             sb.Append("wc=0; for l in /sys/class/net/*; do [ -d \"$l/device\" ] && [ \"$(cat \"$l/type\" 2>/dev/null)\" = 1 ] && [ ! -e \"$l/phy80211\" ] && [ ! -e \"$l/wireless\" ] && wc=$((wc+1)); done\n");
             sb.Append("echo \"[INFO] 物理有线网口数: $wc\"\n");
-            sb.Append("DRY=").Append(dryRun ? "1" : "0").Append("; NET_CHG=0; HTTP_CHG=0\n");
-            sb.Append("pkg_install() { if [ \"$PKG\" = apk ]; then apk update && apk add \"$@\"; elif [ \"$PKG\" = opkg ]; then opkg update && opkg install \"$@\"; else return 1; fi; }\n");
+            sb.Append("DRY=").Append(dryRun ? "1" : "0").Append("; NET_CHG=0; HTTP_CHG=0; STAT_CHG=0; PKG_UPDATED=0; MIRROR_BAK=0\n");
+            sb.Append("run_to() { _t=\"$1\"; shift; if command -v timeout >/dev/null 2>&1; then timeout \"$_t\" \"$@\"; else \"$@\"; fi; }\n");
+            sb.Append("has_local_cache() {\n");
+            sb.Append("  if [ \"$PKG\" = apk ]; then for _c in /var/cache/apk/*.apk /etc/apk/cache/*.apk; do [ -e \"$_c\" ] && return 0; done;\n");
+            sb.Append("  elif [ \"$PKG\" = opkg ]; then for _c in /tmp/opkg-lists/* /var/opkg-lists/*; do [ -s \"$_c\" ] && return 0; done; fi\n");
+            sb.Append("  return 1\n");
+            sb.Append("}\n");
+            sb.Append("feed_files() {\n");
+            sb.Append("  if [ \"$PKG\" = apk ]; then echo '/etc/apk/repositories.d/distfeeds.list /etc/apk/repositories';\n");
+            sb.Append("  elif [ \"$PKG\" = opkg ]; then echo '/etc/opkg/distfeeds.conf'; fi\n");
+            sb.Append("}\n");
+            sb.Append("restore_feeds() {\n");
+            sb.Append("  [ \"$MIRROR_BAK\" = 1 ] || return 0\n");
+            sb.Append("  for _f in $(feed_files); do [ -f \"${_f}.rfi.bak\" ] && cp -f \"${_f}.rfi.bak\" \"$_f\" 2>/dev/null || true; done\n");
+            sb.Append("}\n");
+            sb.Append("switch_cn_mirror() {\n");
+            sb.Append("  _m=\"$1\"; _chg=0\n");
+            sb.Append("  for _f in $(feed_files); do\n");
+            sb.Append("    [ -f \"$_f\" ] || continue\n");
+            sb.Append("    [ -f \"${_f}.rfi.bak\" ] || { cp -f \"$_f\" \"${_f}.rfi.bak\" 2>/dev/null && MIRROR_BAK=1; }\n");
+            sb.Append("    grep -qE 'downloads\\.(openwrt|immortalwrt)\\.org' \"${_f}.rfi.bak\" 2>/dev/null || continue\n");
+            sb.Append("    sed -e \"s|https\\?://downloads\\.openwrt\\.org|https://${_m}/openwrt|g\" -e \"s|https\\?://downloads\\.immortalwrt\\.org|https://${_m}/immortalwrt|g\" \"${_f}.rfi.bak\" > \"${_f}.rfi.tmp\" 2>/dev/null && mv -f \"${_f}.rfi.tmp\" \"$_f\" && _chg=1\n");
+            sb.Append("  done\n");
+            sb.Append("  [ \"$_chg\" = 1 ]\n");
+            sb.Append("}\n");
+            sb.Append("pkg_update_once() {\n");
+            sb.Append("  [ \"$PKG_UPDATED\" = 1 ] && return 0\n");
+            sb.Append("  [ \"$PKG_UPDATED\" = 2 ] && { echo '[SKIP] 本次索引更新已失败，跳过冗余更新'; return 1; }\n");
+            sb.Append("  if [ \"$PKG\" = apk ]; then\n");
+            sb.Append("    run_to 25 apk update && { PKG_UPDATED=1; return 0; }\n");
+            sb.Append("  elif [ \"$PKG\" = opkg ]; then\n");
+            sb.Append("    run_to 25 opkg update && { PKG_UPDATED=1; return 0; }\n");
+            sb.Append("  else PKG_UPDATED=2; return 1; fi\n");
+            sb.Append("  if [ \"$ONLINE\" = 1 ]; then\n");
+            sb.Append("    for _m in mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn mirrors.aliyun.com; do\n");
+            sb.Append("      switch_cn_mirror \"$_m\" || break\n");
+            sb.Append("      echo \"[INFO] 默认源超时/失败，尝试切换国内源: $_m\"\n");
+            sb.Append("      if [ \"$PKG\" = apk ]; then run_to 25 apk update && { PKG_UPDATED=1; return 0; }\n");
+            sb.Append("      else run_to 25 opkg update && { PKG_UPDATED=1; return 0; }; fi\n");
+            sb.Append("    done\n");
+            sb.Append("    restore_feeds\n");
+            sb.Append("  fi\n");
+            sb.Append("  PKG_UPDATED=2; echo '[WARN] 软件源更新失败或超时，已恢复原配置并跳过后续冗余更新'; return 1\n");
+            sb.Append("}\n");
+            sb.Append("pkg_installed() {\n");
+            sb.Append("  _p=\"$1\"\n");
+            sb.Append("  if [ \"$PKG\" = apk ]; then\n");
+            sb.Append("    apk info -e \"$_p\" >/dev/null 2>&1 && return 0\n");
+            sb.Append("  elif [ \"$PKG\" = opkg ]; then\n");
+            sb.Append("    opkg list-installed \"$_p\" 2>/dev/null | grep -q \"^${_p} \" && return 0\n");
+            sb.Append("    opkg status \"$_p\" 2>/dev/null | grep -q '^Status:.*installed' && return 0\n");
+            sb.Append("  fi\n");
+            sb.Append("  [ -f \"/usr/lib/opkg/info/${_p}.control\" ] && return 0\n");
+            sb.Append("  case \"$_p\" in\n");
+            sb.Append("    luci-i18n-base-zh-cn) [ -f /usr/lib/lua/luci/i18n/base.zh-cn.lmo ] && return 0 ;;\n");
+            sb.Append("    luci-i18n-statistics-zh-cn) [ -f /usr/lib/lua/luci/i18n/statistics.zh-cn.lmo ] && return 0 ;;\n");
+            sb.Append("    luci-app-statistics) { [ -f /etc/init.d/luci_statistics ] || [ -f /etc/config/luci_statistics ]; } && return 0 ;;\n");
+            sb.Append("    collectd-mod-thermal) [ -f /usr/lib/collectd/thermal.so ] && return 0 ;;\n");
+            sb.Append("  esac\n");
+            sb.Append("  return 1\n");
+            sb.Append("}\n");
+            sb.Append("pkg_install() {\n");
+            sb.Append("  [ -z \"$PKG\" ] && return 1\n");
+            sb.Append("  if has_local_cache; then\n");
+            sb.Append("    echo '[INFO] 优先尝试本地缓存/现有索引安装...'\n");
+            sb.Append("    if [ \"$PKG\" = apk ]; then run_to 30 apk add --no-network \"$@\" >/dev/null 2>&1 && return 0;\n");
+            sb.Append("    elif [ \"$PKG\" = opkg ]; then run_to 30 opkg install \"$@\" >/dev/null 2>&1 && return 0; fi\n");
+            sb.Append("  fi\n");
+            sb.Append("  [ \"$ONLINE\" = 1 ] || return 1\n");
+            sb.Append("  pkg_update_once || return 1\n");
+            sb.Append("  if [ \"$PKG\" = apk ]; then run_to 60 apk add \"$@\"\n");
+            sb.Append("  else run_to 60 opkg install \"$@\"; fi\n");
+            sb.Append("}\n");
 
             if (lanIp.Length > 0)
             {
@@ -1350,40 +1482,109 @@ namespace RouterFirmwareInstaller
             {
                 sb.Append("if [ ! -d /sys/class/net/eth0/device ] || [ -e /sys/class/net/eth0/phy80211 ] || [ -e /sys/class/net/eth0/wireless ]; then echo '[SKIP] 未找到有线 eth0 接口';\n");
                 sb.Append("elif [ \"$wc\" -lt 2 ]; then echo '[SKIP] 单网口设备，已禁止 eth0->WAN 以防失联';\n");
-                sb.Append("else echo '[CHECK] eth0->WAN 依赖满足'; [ \"$DRY\" = 0 ] && { [ -f /etc/config/network.rfi.bak ] || cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null || true; uci -q del_list network.@device[0].ports='eth0' || true; uci set network.wan=interface && uci set network.wan.device='eth0' && uci commit network && NET_CHG=1 && echo '[OK] 已将 eth0 设为 WAN 口'; }; fi\n");
+                sb.Append("else echo '[CHECK] eth0->WAN 依赖满足'; [ \"$DRY\" = 0 ] && { [ -f /etc/config/network.rfi.bak ] || cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null || true; _ld=$(uci -q get network.lan.device || echo ''); _eok=1; if [ -n \"$_ld\" ]; then _ds=$(uci show network 2>/dev/null | sed -n \"s/^\\(network\\.@device\\[[0-9]*\\]\\)\\.name='\\?$_ld'\\?$/\\1/p\" | head -n1); if [ -n \"$_ds\" ]; then _cp=\" $(uci -q get \"${_ds}.ports\" || echo '') \"; case \"$_cp\" in *' eth0 '*) uci -q del_list \"${_ds}.ports=eth0\" || _eok=0; _np=\" $(uci -q get \"${_ds}.ports\" || echo '') \"; case \"$_np\" in *' eth0 '*) _eok=0 ;; esac ;; esac; fi; fi; if [ \"$_eok\" = 1 ] && uci set network.wan=interface && uci set network.wan.device='eth0' && uci commit network; then NET_CHG=1; echo '[OK] 已将 eth0 设为 WAN 口'; else uci -q revert network 2>/dev/null || true; [ -f /etc/config/network.rfi.bak ] && cp -f /etc/config/network.rfi.bak /etc/config/network; echo '[WARN] eth0->WAN 已中止或失败，已恢复网络配置'; fi; }; fi\n");
             }
             if (https)
             {
                 sb.Append("if [ ! -f /etc/config/uhttpd ]; then echo '[SKIP] 未找到 uhttpd 配置';\n");
                 sb.Append("else\n");
                 sb.Append("  echo '[CHECK] HTTPS 后台检测中...'\n");
-                sb.Append("  if [ \"$DRY\" = 1 ]; then [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ] && echo '[OK] 已有证书，可直接开启 HTTPS' || echo '[INFO] 暂无证书，正式执行时将自动联网安装 px5g-mbedtls/luci-ssl 或 openssl-util 生成证书';\n");
+                sb.Append("  CUR_HTTPS=$(uci -q get uhttpd.main.redirect_https || echo '0')\n");
+                sb.Append("  if [ \"$DRY\" = 1 ]; then\n");
+                sb.Append("    if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n");
+                sb.Append("      [ \"$CUR_HTTPS\" = 1 ] && echo '[OK] 已有证书且已开启 HTTPS 强制跳转，无需重复修改' || echo '[OK] 已有证书，可直接开启 HTTPS'\n");
+                sb.Append("    elif command -v openssl >/dev/null 2>&1; then\n");
+                sb.Append("      echo '[CHECK] 暂无证书，但本地已装 openssl，可直接生成证书（无需联网）'\n");
+                sb.Append("    elif pkg_installed px5g-mbedtls || pkg_installed px5g || has_local_cache; then\n");
+                sb.Append("      echo '[CHECK] 暂无证书，将优先使用本地证书工具/缓存尝试生成，必要时联网（超时自动切国内源）'\n");
+                sb.Append("    else echo '[INFO] 暂无证书，正式执行时将优先查本地缓存，必要时联网安装 px5g-mbedtls/luci-ssl 或 openssl-util（超时自动切国内源）'; fi\n");
                 sb.Append("  else\n");
                 sb.Append("    if [ ! -s /etc/uhttpd.crt ] || [ ! -s /etc/uhttpd.key ]; then\n");
-                sb.Append("      if [ \"$ONLINE\" = 1 ]; then\n");
-                sb.Append("        pkg_install px5g-mbedtls libustream-mbedtls luci-ssl || pkg_install openssl-util || true\n");
+                sb.Append("      if command -v openssl >/dev/null 2>&1; then\n");
+                sb.Append("        echo '[INFO] 优先使用本地 openssl 生成自签名证书...'\n");
+                sb.Append("        openssl req -x509 -newkey rsa:2048 -nodes -keyout /etc/uhttpd.key -out /etc/uhttpd.crt -days 3650 -subj '/CN=OpenWrt' >/dev/null 2>&1 || true\n");
+                sb.Append("      elif pkg_installed px5g-mbedtls || pkg_installed px5g; then\n");
+                sb.Append("        echo '[INFO] 优先尝试本地 px5g/uhttpd 自动生成证书...'\n");
                 sb.Append("        /etc/init.d/uhttpd restart >/dev/null 2>&1 || true\n");
-                sb.Append("        if [ ! -s /etc/uhttpd.crt ] || [ ! -s /etc/uhttpd.key ]; then\n");
-                sb.Append("          command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -keyout /etc/uhttpd.key -out /etc/uhttpd.crt -days 3650 -subj '/CN=OpenWrt' >/dev/null 2>&1 || true\n");
-                sb.Append("        fi\n");
-                sb.Append("      else echo '[WARN] 离线且无证书，无法安装证书工具，已保留 HTTP 防止失联'; fi\n");
+                sb.Append("      fi\n");
+                sb.Append("      if [ ! -s /etc/uhttpd.crt ] || [ ! -s /etc/uhttpd.key ]; then\n");
+                sb.Append("        if [ \"$ONLINE\" = 1 ] || has_local_cache; then\n");
+                sb.Append("          pkg_install px5g-mbedtls libustream-mbedtls luci-ssl || pkg_install openssl-util || true\n");
+                sb.Append("          /etc/init.d/uhttpd restart >/dev/null 2>&1 || true\n");
+                sb.Append("          if [ ! -s /etc/uhttpd.crt ] || [ ! -s /etc/uhttpd.key ]; then\n");
+                sb.Append("            command -v openssl >/dev/null 2>&1 && openssl req -x509 -newkey rsa:2048 -nodes -keyout /etc/uhttpd.key -out /etc/uhttpd.crt -days 3650 -subj '/CN=OpenWrt' >/dev/null 2>&1 || true\n");
+                sb.Append("          fi\n");
+                sb.Append("        else echo '[WARN] 离线且无本地缓存/证书工具，已保留 HTTP 防止失联'; fi\n");
+                sb.Append("      fi\n");
                 sb.Append("    fi\n");
                 sb.Append("    if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n");
-                sb.Append("      uci set uhttpd.main.redirect_https='1' && uci commit uhttpd && HTTP_CHG=1 && echo '[OK] 证书就绪，已开启 HTTPS 强制跳转'\n");
+                sb.Append("      if [ \"$CUR_HTTPS\" = 1 ]; then echo '[SKIP] 已开启 HTTPS 强制跳转，无需重复修改';\n");
+                sb.Append("      else uci set uhttpd.main.redirect_https='1' && uci commit uhttpd && HTTP_CHG=1 && echo '[OK] 证书就绪，已开启 HTTPS 强制跳转'; fi\n");
                 sb.Append("    else echo '[WARN] 证书仍缺失，已保留 HTTP 访问'; fi\n");
                 sb.Append("  fi\n");
                 sb.Append("fi\n");
             }
             if (zhCn || temp)
             {
-                var pkgs = new System.Collections.Generic.List<string>();
-                if (zhCn) pkgs.Add("luci-i18n-base-zh-cn");
-                if (temp) { pkgs.Add("collectd-mod-thermal"); pkgs.Add("luci-app-statistics"); pkgs.Add("luci-i18n-statistics-zh-cn"); }
-                string pkgStr = String.Join(" ", pkgs.ToArray());
-                sb.Append("if [ \"$ONLINE\" = 0 ]; then echo '[SKIP] 未联网，跳过安装: ").Append(pkgStr).Append("';\n");
-                sb.Append("elif [ -z \"$PKG\" ]; then echo '[SKIP] 未找到 apk/opkg';\n");
-                sb.Append("elif [ \"${FREE_KB:-0}\" -lt 8192 ]; then echo '[WARN] 可用空间不足 8MiB，建议先扩容再装插件';\n");
-                sb.Append("else echo '[CHECK] 计划安装: ").Append(pkgStr).Append("'; [ \"$DRY\" = 0 ] && { pkg_install ").Append(pkgStr).Append(" && echo '[OK] 软件包安装完成' || echo '[WARN] 安装存在失败项，请检查软件源'; }; fi\n");
+                sb.Append("CUR_LANG=$(uci -q get luci.main.lang || echo '')\n");
+                sb.Append("ZH_BASE_OK=0; pkg_installed luci-i18n-base-zh-cn && ZH_BASE_OK=1\n");
+                sb.Append("WANT_PKGS=''\n");
+                if (zhCn) sb.Append("WANT_PKGS=\"$WANT_PKGS luci-i18n-base-zh-cn\"\n");
+                if (temp)
+                {
+                    sb.Append("WANT_PKGS=\"$WANT_PKGS collectd-mod-thermal luci-app-statistics\"\n");
+                    if (zhCn) sb.Append("WANT_PKGS=\"$WANT_PKGS luci-i18n-statistics-zh-cn\"\n");
+                    else sb.Append("if [ \"$ZH_BASE_OK\" = 1 ] || [ \"$CUR_LANG\" = zh_cn ] || [ \"$CUR_LANG\" = zh-cn ]; then WANT_PKGS=\"$WANT_PKGS luci-i18n-statistics-zh-cn\"; fi\n");
+                }
+                sb.Append("INSTALLED_PKGS=''; MISSING_PKGS=''\n");
+                sb.Append("for _p in $WANT_PKGS; do\n");
+                sb.Append("  if pkg_installed \"$_p\"; then INSTALLED_PKGS=\"${INSTALLED_PKGS:+$INSTALLED_PKGS }$_p\"\n");
+                sb.Append("  else MISSING_PKGS=\"${MISSING_PKGS:+$MISSING_PKGS }$_p\"; fi\n");
+                sb.Append("done\n");
+                sb.Append("[ -n \"$INSTALLED_PKGS\" ] && echo \"[OK] 已安装，无需重复: $INSTALLED_PKGS\"\n");
+                sb.Append("if [ -n \"$MISSING_PKGS\" ]; then\n");
+                sb.Append("  if [ \"$ONLINE\" = 0 ] && ! has_local_cache; then echo \"[SKIP] 未联网且无本地缓存，跳过安装缺失项: $MISSING_PKGS\"\n");
+                sb.Append("  elif [ -z \"$PKG\" ]; then echo \"[SKIP] 未找到 apk/opkg，无法安装缺失项: $MISSING_PKGS\"\n");
+                sb.Append("  elif [ \"${FREE_KB:-0}\" -lt 8192 ]; then echo \"[WARN] 可用空间不足 8MiB，暂不安装缺失项: $MISSING_PKGS\"\n");
+                sb.Append("  else\n");
+                sb.Append("    echo \"[CHECK] 计划安装（仅缺失项）: $MISSING_PKGS\"\n");
+                sb.Append("    if [ \"$DRY\" = 0 ]; then\n");
+                sb.Append("      pkg_install $MISSING_PKGS || true\n");
+                sb.Append("      STILL_MISSING=''\n");
+                sb.Append("      for _p in $MISSING_PKGS; do pkg_installed \"$_p\" || STILL_MISSING=\"${STILL_MISSING:+$STILL_MISSING }$_p\"; done\n");
+                sb.Append("      if [ -z \"$STILL_MISSING\" ]; then echo '[OK] 缺失软件包已全部安装完成'\n");
+                sb.Append("      else echo \"[WARN] 以下软件包仍未安装成功，请检查软件源: $STILL_MISSING\"; fi\n");
+                sb.Append("    fi\n");
+                sb.Append("  fi\n");
+                sb.Append("fi\n");
+                if (zhCn)
+                {
+                    sb.Append("if pkg_installed luci-i18n-base-zh-cn; then\n");
+                    sb.Append("  CUR_LANG=$(uci -q get luci.main.lang || echo '')\n");
+                    sb.Append("  if [ \"$CUR_LANG\" = zh_cn ] || [ \"$CUR_LANG\" = zh-cn ]; then\n");
+                    sb.Append("    echo \"[OK] LuCI 界面语言已为中文 ($CUR_LANG)\"\n");
+                    sb.Append("  elif [ \"$DRY\" = 1 ]; then\n");
+                    sb.Append("    echo \"[CHECK] 当前 LuCI 语言为 ${CUR_LANG:-默认}，正式执行时将切换为 zh_cn\"\n");
+                    sb.Append("  else\n");
+                    sb.Append("    uci set luci.main.lang='zh_cn' && uci commit luci && echo '[OK] 已将 LuCI 语言切换为 zh_cn（刷新浏览器生效）'\n");
+                    sb.Append("  fi\n");
+                    sb.Append("fi\n");
+                }
+                if (temp)
+                {
+                    sb.Append("HAS_SENSOR=0\n");
+                    sb.Append("for _s in /sys/class/thermal/thermal_zone* /sys/class/hwmon/hwmon*/temp*_input; do [ -e \"$_s\" ] && { HAS_SENSOR=1; break; }; done\n");
+                    sb.Append("[ \"$HAS_SENSOR\" = 0 ] && echo '[INFO] 未检测到 thermal_zone/hwmon 温度传感器，可能无法读取 CPU/GPU 温度（常见于部分虚拟机/容器）'\n");
+                    sb.Append("if pkg_installed collectd-mod-thermal && pkg_installed luci-app-statistics; then\n");
+                    sb.Append("  TH_EN=$(uci -q get luci_statistics.collectd_thermal.enable || echo '')\n");
+                    sb.Append("  if [ \"$TH_EN\" = 1 ]; then\n");
+                    sb.Append("    echo '[OK] 温度监控组件已安装且已启用 collectd_thermal'\n");
+                    sb.Append("  elif [ -f /etc/config/luci_statistics ]; then\n");
+                    sb.Append("    if [ \"$DRY\" = 1 ]; then echo '[CHECK] 温度监控组件已安装，但尚未启用 collectd_thermal，正式执行时将自动启用'\n");
+                    sb.Append("    else uci -q set luci_statistics.collectd_thermal.enable='1' && uci commit luci_statistics && STAT_CHG=1 && echo '[OK] 已启用 collectd_thermal 温度采集'; fi\n");
+                    sb.Append("  fi\n");
+                    sb.Append("fi\n");
+                }
             }
             if (expand)
             {
@@ -1392,7 +1593,31 @@ namespace RouterFirmwareInstaller
                 sb.Append("if [ \"${rkb:-0}\" -gt 1048576 ]; then echo \"[SKIP] 根分区已 >1GiB ($rdev)，无需重复扩容\";\n");
                 sb.Append("else echo \"[INFO] 根分区: $rdev (${rkb}KiB)，建议使用 parted + resize2fs/resize.f2fs 扩容或直接刷入 -expand-root- 镜像\"; fi\n");
             }
+            if (openBox)
+            {
+                sb.Append("echo '=== Open-Box 环境预检 ==='\n");
+                sb.Append("OB_ARCH=$(uname -m 2>/dev/null || echo unknown)\n");
+                sb.Append("MEM_MB=$(awk '/MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)\n");
+                sb.Append("echo \"[INFO] 架构: $OB_ARCH, 内存: ${MEM_MB}MiB, 可用空间: ${FREE_KB:-0}KiB\"\n");
+                sb.Append("case \"$OB_ARCH\" in x86_64|aarch64|arm64|armv7*) ;; *) echo '[WARN] 架构可能不受官方二进制支持，请核对 Release 资产' ;; esac\n");
+                sb.Append("[ \"${MEM_MB:-0}\" -lt 128 ] && echo '[WARN] 内存低于 128MiB，运行 Open-Box 可能不稳定'\n");
+                sb.Append("[ \"${FREE_KB:-0}\" -lt 65536 ] && echo '[WARN] 可用空间低于 64MiB，建议先扩容'\n");
+                sb.Append("PORT_USED=0; PORT_CHK=0; if command -v ss >/dev/null 2>&1; then PORT_CHK=1; ss -ltn 2>/dev/null | grep -q ':").Append(openBoxPort).Append(" ' && PORT_USED=1; elif command -v netstat >/dev/null 2>&1; then PORT_CHK=1; netstat -ltn 2>/dev/null | grep -q ':").Append(openBoxPort).Append(" ' && PORT_USED=1; fi\n");
+                sb.Append("if [ \"$PORT_CHK\" = 0 ]; then echo '[INFO] 未找到 ss/netstat，无法检测端口 ").Append(openBoxPort).Append(" 是否占用'; elif [ \"$PORT_USED\" = 1 ]; then echo '[WARN] 端口 ").Append(openBoxPort).Append(" 已被占用，请更换面板端口'; else echo '[OK] 端口 ").Append(openBoxPort).Append(" 当前空闲'; fi\n");
+                sb.Append("if [ -d /opt/open-box ] || command -v open-box >/dev/null 2>&1; then echo '[OK] 检测到 Open-Box 文件/命令已存在'; else echo '[INFO] 未安装 Open-Box；暂不自动下载未校验第三方包，请参考官方仓库: https://github.com/liandu2024/Open-Box'; fi\n");
+            }
+            if (openClash)
+            {
+                sb.Append("echo '=== OpenClash 环境预检 ==='\n");
+                sb.Append("OC_ARCH=$(uname -m 2>/dev/null || echo unknown)\n");
+                sb.Append("FW='未知'; (pkg_installed firewall4 || command -v fw4 >/dev/null 2>&1) && FW='fw4/nftables(初步)' || { command -v iptables >/dev/null 2>&1 && FW='fw3/iptables(初步)'; }\n");
+                sb.Append("DM='未安装'; if pkg_installed dnsmasq-full; then DM='dnsmasq-full(已装)'; elif command -v dnsmasq >/dev/null 2>&1; then dnsmasq --version 2>/dev/null | grep -qE 'ipset|nftset' && DM='dnsmasq-full(初步)' || DM='dnsmasq(精简版，需替换 dnsmasq-full)'; fi\n");
+                sb.Append("echo \"[INFO] 初步检测 — 架构: $OC_ARCH, 防火墙: $FW, DNS: $DM, 可用空间: ${FREE_KB:-0}KiB\"\n");
+                sb.Append("[ \"${FREE_KB:-0}\" -lt 65536 ] && echo '[WARN] 可用空间低于 64MiB，建议先扩容'\n");
+                sb.Append("if pkg_installed luci-app-openclash; then echo '[OK] luci-app-openclash 已安装'; else echo '[INFO] 未安装 OpenClash；暂不自动下载未校验第三方包，请参考官方仓库: https://github.com/vernesong/OpenClash'; fi\n");
+            }
             sb.Append("[ \"$HTTP_CHG\" = 1 ] && /etc/init.d/uhttpd restart >/dev/null 2>&1 || true\n");
+            sb.Append("[ \"$STAT_CHG\" = 1 ] && [ -x /etc/init.d/luci_statistics ] && /etc/init.d/luci_statistics restart >/dev/null 2>&1 || true\n");
             sb.Append("[ \"$NET_CHG\" = 1 ] && echo '[TIP] 网络配置已保存，确认无误后执行: /etc/init.d/network restart 或 reboot'\n");
             sb.Append("echo '=== 完成 ==='\n");
             return sb.ToString();

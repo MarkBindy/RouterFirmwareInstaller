@@ -1,4 +1,4 @@
-name: Update Catalog, Presets & Build Windows Exe
+﻿name: Update Catalog, Presets & Build Windows Exe
 
 on:
   workflow_dispatch:
@@ -6,14 +6,23 @@ on:
     - cron: '0 4 * * 1' # 每周一 UTC 04:00 自动跑一次
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: update-presets-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: true
 
       - name: Install image tools
         run: |
@@ -22,6 +31,51 @@ jobs:
 
       - name: Update catalog.json (all 4 firmwares)
         run: python3 update_catalog.py
+
+      - name: Validate catalog.json schema & integrity
+        run: |
+          python3 - << 'EOF'
+          import json, re
+          from pathlib import Path
+          from urllib.parse import urlparse
+
+          ALLOW_HOSTS = {
+              'istore': {'fw.koolcenter.com'},
+              'openwrt': {'downloads.openwrt.org'},
+              'immortalwrt': {'downloads.immortalwrt.org'},
+              'fanchmwrt': {'download.ttcoder.cn'},
+          }
+          data = json.loads(Path('web/catalog.json').read_text(encoding='utf-8'))
+          for key, allowed in ALLOW_HOSTS.items():
+              src = data.get(key) or {}
+              base = src.get('base') or ''
+              if base:
+                  bp = urlparse(base)
+                  assert bp.scheme == 'https' and bp.hostname in allowed, f'Disallowed base host {base} in {key}'
+              devs = src.get('devices') or []
+              assert len(devs) > 0, f'Source {key} has 0 devices'
+              seen = set()
+              missing_sha = 0
+              total_imgs = 0
+              for d in devs:
+                  did = d.get('id')
+                  assert did and did not in seen, f'Duplicate/empty id {did} in {key}'
+                  seen.add(did)
+                  for img in d.get('images') or []:
+                      total_imgs += 1
+                      sha = img.get('sha256') or ''
+                      if sha:
+                          assert re.fullmatch(r'[0-9a-f]{64}', sha), f'Invalid sha256 in {key}/{did}'
+                      else:
+                          missing_sha += 1
+                      u = img.get('url')
+                      if u:
+                          p = urlparse(u)
+                          assert p.scheme == 'https' and p.hostname in allowed and not p.fragment and not p.username, f'Invalid url {u}'
+              if missing_sha:
+                  print(f'::warning::{key}: {missing_sha}/{total_imgs} images lack upstream SHA-256')
+          print('catalog.json validation PASSED')
+          EOF
 
       - name: Download selected images & regenerate firstboot-profiles.json.gz
         run: |
@@ -59,7 +113,7 @@ jobs:
           fi
 
       - name: Upload catalog & presets artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: updated-catalog-and-presets
           path: |
@@ -69,13 +123,15 @@ jobs:
   build-windows:
     needs: update
     runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - name: Checkout latest (with refreshed catalog & presets)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.ref_name }}
+          persist-credentials: false
 
       - name: Build RouterFirmwareInstaller.exe
         shell: pwsh
@@ -92,7 +148,7 @@ jobs:
           "hash=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "路舟 ${{ steps.meta.outputs.tag }}"
@@ -106,7 +162,8 @@ jobs:
             dist/RouterFirmwareInstaller.exe.sha256
 
       - name: Upload Windows exe artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: RouterFirmwareInstaller-Windows-exe
           path: dist/RouterFirmwareInstaller.exe
+

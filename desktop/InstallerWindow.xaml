@@ -428,10 +428,10 @@
   <Grid x:Name="LayoutRoot" Background="{DynamicResource CanvasSurface}">
     <Grid.RowDefinitions><RowDefinition Height="62" /><RowDefinition Height="*" /><RowDefinition Height="40" /></Grid.RowDefinitions>
 
-    <Border Grid.Row="0" Background="{DynamicResource CanvasSurface}">
+    <Border Grid.Row="0" Background="{DynamicResource CanvasSurface}" Panel.ZIndex="2">
       <Grid Margin="24,0,12,0" VerticalAlignment="Stretch">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="320" />
+          <ColumnDefinition x:Name="TitleCatalogSpacer" Width="402" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
@@ -439,7 +439,7 @@
           <Image x:Name="BrandMark" Width="30" Height="30" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
           <TextBlock Text="路舟" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
         </StackPanel>
-        <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="3" WindowChrome.IsHitTestVisibleInChrome="True">
+        <Border x:Name="ModeTabBar" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,-10" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="3" WindowChrome.IsHitTestVisibleInChrome="True">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <RadioButton x:Name="FlashModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}" IsChecked="True">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -546,7 +546,7 @@
           </Border>
           <Grid x:Name="SshPane" Grid.Row="1" Visibility="Collapsed">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-              <StackPanel Margin="28,22,28,26" MaxWidth="620" HorizontalAlignment="Left">
+              <StackPanel Margin="28,22,28,26" HorizontalAlignment="Stretch">
                 <TextBlock Text="SSH 快速连接" FontSize="26" FontWeight="SemiBold" />
                 <TextBlock Text="填入软路由管理地址与账号，一键调用系统终端（ssh.exe）连接。" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,6,0,16" />
                 <Grid Margin="0,0,0,12">
@@ -588,7 +588,15 @@
                     <CheckBox x:Name="SshInitHttps" Content="使用 https 访问后台（自动装证书并校验 443 后再开跳转）" Margin="0,0,0,6" />
                     <CheckBox x:Name="SshInitZhCn" Content="安装中文语言包（luci-i18n-base-zh-cn，自动适配 apk/opkg）" Margin="0,0,0,6" />
                     <CheckBox x:Name="SshInitTemp" Content="安装 CPU/GPU 温度监控（collectd-mod-thermal + statistics）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitExpand" Content="检测根分区空间并提示扩容（自动跳过已预扩容镜像）" Margin="0,0,0,12" />
+                    <CheckBox x:Name="SshInitExpand" Content="检测根分区空间并提示扩容（自动跳过已预扩容镜像）" Margin="0,0,0,6" />
+                    <CheckBox x:Name="SshInitOpenBox" Content="预检 Open-Box 环境（架构/内存/空间/端口冲突，不自动下载第三方包）" Margin="0,0,0,4" />
+                    <StackPanel x:Name="SshOpenBoxPortRow" Orientation="Horizontal" Margin="26,0,0,6" Visibility="Collapsed">
+                      <TextBlock Text="面板端口：" VerticalAlignment="Center" FontSize="13" />
+                      <TextBox x:Name="SshOpenBoxPort" Text="3036" Width="88" Style="{StaticResource InputField}" MinHeight="30" Padding="6,3"
+                               AutomationProperties.Name="SSH Open-Box 面板端口" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                      <TextBlock Text="（避开 22/80/443/9095/7853/7854/7891；默认 3036）" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <CheckBox x:Name="SshInitOpenClash" Content="预检 OpenClash 环境（fw4/dnsmasq-full/架构/空间，不自动下载第三方包）" Margin="0,0,0,12" />
                     <WrapPanel>
                       <Button x:Name="SshAutoRunButton" Content="一键检测并自动执行" Style="{StaticResource Primary}" Margin="0,0,10,6"
                               ToolTip="先检测连通性，再用 Base64 安全通道在终端中自动预检依赖/冲突并执行所选项（免手动粘贴）" />
@@ -745,20 +753,12 @@
                         <CheckBox x:Name="FirstBootEth0Wan" Content="默认 eth0 为 Wan 口（单网口设备自动跳过以防失联）" Margin="0,0,0,6" />
                         <CheckBox x:Name="FirstBootHttps" Content="使用 https 访问后台（自签证书，校验成功后开启跳转）" />
                       </StackPanel>
-                      <StackPanel x:Name="FirstBootOpenWrtExtras" Margin="0,12,0,0" Visibility="Collapsed">
-                        <TextBlock Text="执行项目（仅 OpenWrt 官方固件，离线/失败时自动跳过并记录日志）" Style="{StaticResource SecondaryText}" FontSize="13" Margin="0,0,0,6" />
-                        <CheckBox x:Name="FirstBootExpandDisk" Content="磁盘扩容（SquashFS/ext4 自动识别 · 两阶段续跑）" Margin="0,0,0,5" />
-                        <CheckBox x:Name="FirstBootZhCn" Content="安装中文语言包（luci-i18n-base-zh-cn）" Margin="0,0,0,5" />
-                        <CheckBox x:Name="FirstBootTempMonitor" Content="安装 CPU/GPU 温度监控（collectd-mod-thermal + luci-app-statistics + 中文）" Margin="0,0,0,5" />
-                        <CheckBox x:Name="FirstBootOpenBox" Content="安装 Open-Box（liandu2024/Open-Box，自动预检架构/内存/空间/冲突）" Margin="0,0,0,4" />
-                        <StackPanel x:Name="OpenBoxPortRow" Orientation="Horizontal" Margin="26,0,0,6" Visibility="Collapsed">
-                          <TextBlock Text="面板端口：" VerticalAlignment="Center" />
-                          <TextBox x:Name="OpenBoxPort" Text="3036" Width="88" Style="{StaticResource InputField}" MinHeight="30" Padding="6,3"
-                                   AutomationProperties.Name="Open-Box 面板端口" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                          <TextBlock Text="（避开 22/80/443/9095/7853/7854/7891；默认 3036）" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
-                        </StackPanel>
-                        <CheckBox x:Name="FirstBootOpenClash" Content="安装 OpenClash（vernesong/OpenClash，自动适配 fw4/dnsmasq-full）" />
-                      </StackPanel>
+                      <Border Margin="0,12,0,0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="8" Padding="10,7">
+                        <DockPanel LastChildFill="True">
+                          <Button x:Name="GotoSshFromFirstBoot" DockPanel.Dock="Right" Content="前往 SSH 连接 →" Style="{StaticResource Quiet}" Foreground="{DynamicResource Accent}" Padding="8,2" MinHeight="26" FontSize="12.5" VerticalAlignment="Center" />
+                          <TextBlock Text="扩容、中文包、温度监控、Open-Box 与 OpenClash 需联网或交互校验，已统一迁移至「SSH 连接」页签执行。" Style="{StaticResource SecondaryText}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                      </Border>
                       <TextBlock x:Name="FirstBootFeedback" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,9,0,0" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
                   </StackPanel>

@@ -91,8 +91,12 @@ namespace RouterFirmwareInstaller
         {
             if (!Regex.IsMatch(image.name, @"\A[A-Za-z0-9_.+-]+\z")) throw new InvalidDataException("镜像文件名无效。");
             var url = new Uri(image.url ?? @base + device.target + "/" + Uri.EscapeDataString(image.name));
-            if (url.Scheme != Uri.UriSchemeHttps || url.Host != DownloadHost)
+            if (url.Scheme != Uri.UriSchemeHttps || url.Host != DownloadHost ||
+                !url.IsDefaultPort || !String.IsNullOrEmpty(url.UserInfo) || !String.IsNullOrEmpty(url.Fragment))
                 throw new InvalidDataException("该镜像不在受信任的发布目录中。");
+            string urlName = Uri.UnescapeDataString(System.IO.Path.GetFileName(url.AbsolutePath));
+            if (!String.Equals(urlName, image.name, StringComparison.Ordinal))
+                throw new InvalidDataException("镜像 URL 与文件名不一致。");
             return url;
         }
     }

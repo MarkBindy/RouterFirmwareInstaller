@@ -37,7 +37,13 @@ namespace RouterFirmwareInstaller
                 }
                 File.Delete(output);
             }
-            string partial = output + ".part";
+            foreach (string stale in Directory.GetFiles(directory, "*.part"))
+            {
+                try { File.Delete(stale); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            string partial = output + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
             try
             {
                 if (localFile == null)
@@ -79,8 +85,19 @@ namespace RouterFirmwareInstaller
             using (var sha = SHA256.Create())
             {
                 int count;
-                while ((count = await input.ReadAsync(buffer, 0, buffer.Length, cancellation)) > 0)
+                while (true)
                 {
+                    using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                    {
+                        idle.CancelAfter(TimeSpan.FromSeconds(30));
+                        try { count = await input.ReadAsync(buffer, 0, buffer.Length, idle.Token); }
+                        catch (OperationCanceledException)
+                        {
+                            if (cancellation.IsCancellationRequested) throw;
+                            throw new TimeoutException("下载停顿超过 30 秒，请检查网络后重试。");
+                        }
+                    }
+                    if (count <= 0) break;
                     written += count;
                     if (written > maxBytes || (length.HasValue && written > length.Value) || (image.size > 0 && written > image.size))
                         throw new InvalidDataException("下载或读取的数据超过镜像大小。");
@@ -126,6 +143,11 @@ namespace RouterFirmwareInstaller
                 if (imagePath.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
                 {
                     RawMedia.CheckLength(new FileInfo(imagePath).Length, capacity);
+                    if (!String.IsNullOrEmpty(digest))
+                    {
+                        using (var rawInput = File.OpenRead(imagePath))
+                            RawMedia.CheckImage(rawInput, digest);
+                    }
                     return new StagedImage(imagePath, digest, false);
                 }
                 string path = Path.Combine(directory, "router-raw-" + Guid.NewGuid().ToString("N") + ".img");

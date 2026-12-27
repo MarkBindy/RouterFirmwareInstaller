@@ -75,14 +75,30 @@ class IndexLinks(HTMLParser):
             self.links.append(href)
 
 
-def read(url):
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
+def read(url, max_bytes=MAX_RESPONSE_BYTES):
     for attempt in range(3):
         try:
             with urlopen(url, timeout=12) as reply:
                 final = urlparse(reply.geturl())
                 if final.scheme != 'https' or final.netloc != urlparse(url).netloc:
                     raise ValueError(f'发布目录重定向到其他来源：{url}')
-                return reply.read()
+                declared = reply.headers.get('Content-Length')
+                if declared and declared.isdigit() and int(declared) > max_bytes:
+                    raise ValueError(f'响应体超出大小上限：{url}')
+                chunks = []
+                total = 0
+                while True:
+                    chunk = reply.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(f'响应体超出大小上限：{url}')
+                    chunks.append(chunk)
+                return b''.join(chunks)
         except HTTPError as error:
             if error.code < 500 and error.code != 429:
                 raise
@@ -353,7 +369,7 @@ def _fanchmwrt_device(model, entry=None):
             if '.itb' in name.lower() and not note:
                 note = '部分 mt798x 设备仅提供 .itb 格式固件，可能需要更换官方 U-Boot 后再刷入。'
             nl = name.lower()
-            img_type = 'combined-efi' if '-combined-efi' in nl else ('combined' if '-combined' in nl else ('sysupgrade' if 'sysupgrade' in nl else 'firmware'))
+            img_type = 'combined-efi' if '-combined-efi' in nl else ('combined' if '-combined' in nl else ('sdcard' if 'sdcard' in nl else ('factory' if 'factory' in nl else ('sysupgrade' if 'sysupgrade' in nl else 'firmware'))))
             fs = 'squashfs (预扩容)' if '-expand-root-' in nl and 'squashfs' in nl else ('ext4 (预扩容)' if '-expand-root-' in nl and 'ext4' in nl else ('squashfs' if 'squashfs' in nl else ('ext4' if 'ext4' in nl else '')))
             ver_match = re.search(r'(\d+\.\d+\.\d+(?:-\d+\.\d+\.\d+)?)', name)
             entry_img = {

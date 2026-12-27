@@ -13,6 +13,8 @@ $manifest = Join-Path $root 'desktop/installer.manifest'
 $layout = Join-Path $root 'desktop/InstallerWindow.xaml'
 $overlay = Join-Path $root 'desktop/assets/istore-overlay.img.gz'
 $presets = Join-Path $root 'desktop/assets/firstboot-profiles.json.gz'
+$pluginCatalog = Join-Path $root 'desktop/assets/plugin-catalog.json'
+$pluginRunner = Join-Path $root 'desktop/assets/OnlinePluginsRunner.sh'
 $logo = Join-Path $root 'desktop/assets/router-firmware-logo.png'
 $icon = Join-Path $root 'desktop/assets/router-firmware.ico'
 $fontDirectory = Join-Path $root 'desktop/assets/fonts'
@@ -26,14 +28,14 @@ try {
 finally { $resources.Dispose() }
 $framework = Split-Path -Parent $compiler
 $wpf = Join-Path $framework 'WPF'
-$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
+$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'PluginCatalog.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
     ForEach-Object { Join-Path $root "desktop/$_" }
 $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     "/reference:$wpf\PresentationFramework.dll", "/reference:$wpf\PresentationCore.dll", "/reference:$wpf\WindowsBase.dll",
     "/reference:$framework\System.Xaml.dll", '/reference:System.Net.Http.dll',
     '/reference:System.Web.Extensions.dll', '/reference:System.Management.dll', "/out:$staged", "/win32manifest:$manifest", "/win32icon:$icon",
     "/resource:$layout,InstallerLayout", "/resource:$catalog,FirmwareCatalog",
-    "/resource:$overlay,FirstBootOverlay", "/resource:$presets,FirstBootProfiles", "/resource:$logo,InstallerLogo",
+    "/resource:$overlay,FirstBootOverlay", "/resource:$presets,FirstBootProfiles", "/resource:$pluginCatalog,PluginCatalog", "/resource:$pluginRunner,OnlinePluginsRunner", "/resource:$logo,InstallerLogo",
     "/resource:$fontResources,RouterFirmwareInstaller.g.resources", "/resource:$fontDirectory/OFL.txt,UiFontLicense") + $sources
 & $compiler @compilerArgs
 if ($LASTEXITCODE -ne 0) { throw "Windows build failed with exit code $LASTEXITCODE." }

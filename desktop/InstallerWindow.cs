@@ -1,5 +1,7 @@
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -12,6 +14,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -85,6 +88,12 @@ namespace RouterFirmwareInstaller
         private RadioButton alternateTab;
         private string currentTheme = "midnight";
         private bool sshHostEdited;
+        private PluginCatalogRoot pluginCatalog;
+        private readonly HashSet<string> pluginSelectedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private string pluginCategory = "all";
+        private readonly ObservableCollection<PluginRow> pluginCurrentRows = new ObservableCollection<PluginRow>();
+        private string pluginLastPreflightKey = null;
+        private PluginBatchCheckResult pluginLastPreflightResult = null;
 
         public Window Window { get; private set; }
 
@@ -210,6 +219,8 @@ namespace RouterFirmwareInstaller
             Get<Button>("DownloadsButton").Click += (sender, args) => ShowDownloads();
             Get<RadioButton>("FlashModeTab").Checked += (sender, args) => SwitchAppMode(false);
             Get<RadioButton>("SshModeTab").Checked += (sender, args) => SwitchAppMode(true);
+            Get<RadioButton>("PluginsModeTab").Checked += (sender, args) => SwitchAppMode(false);
+            InitPluginsPane();
             Get<Button>("SshConnectButton").Click += (sender, args) => LaunchSsh();
             Get<Button>("SshCopyButton").Click += (sender, args) => CopySshCommand();
             Get<TextBox>("SshHost").TextChanged += (sender, args) => { if (!updating) sshHostEdited = true; };
@@ -1041,14 +1052,27 @@ namespace RouterFirmwareInstaller
             }
         }
 
+        private bool IsPluginsMode
+        {
+            get
+            {
+                var tab = Window == null ? null : (RadioButton)Window.FindName("PluginsModeTab");
+                return tab != null && tab.IsChecked == true;
+            }
+        }
+
         private void SyncWorkspaceVisibility()
         {
             if (Window == null) return;
             bool ssh = IsSshMode;
-            Show("StageBar", !ssh);
+            bool plugins = IsPluginsMode;
+            bool flash = !ssh && !plugins;
+            Show("StageBar", flash);
             Show("SshPane", ssh);
-            Show("Welcome", !ssh && Device == null);
-            Show("SelectionPane", !ssh && Device != null);
+            Show("PluginsPane", plugins);
+            Show("Welcome", flash && Device == null);
+            Show("SelectionPane", flash && Device != null);
+            if (plugins) RefreshPluginSshSummary();
         }
 
         private void SyncSshHostDefault()
@@ -1381,6 +1405,755 @@ namespace RouterFirmwareInstaller
             {
                 Label("SshInitFeedback").Foreground = error;
                 Label("SshInitFeedback").Text = "启动系统终端失败：" + failure.Message;
+            }
+        }
+
+
+        private void InitPluginsPane()
+        {
+            try
+            {
+                pluginCatalog = PluginCatalog.Load();
+            }
+            catch (Exception failure)
+            {
+                var fb = Label("PluginFeedback");
+                if (fb != null) fb.Text = "插件目录加载失败：" + failure.Message;
+                pluginCatalog = new PluginCatalogRoot { categories = new List<PluginCategory>(), plugins = new List<PluginEntry>() };
+            }
+
+            var catBar = (WrapPanel)Window.FindName("PluginCategoryBar");
+            if (catBar != null)
+            {
+                catBar.Children.Clear();
+                AddPluginCategoryButton(catBar, "all", "全部");
+                for (int i = 0; i < pluginCatalog.categories.Count; i++)
+                {
+                    var cat = pluginCatalog.categories[i];
+                    AddPluginCategoryButton(catBar, cat.id, cat.name);
+                }
+                AddPluginCategoryButton(catBar, "__selected__", "已勾选");
+            }
+
+            var searchBox = (TextBox)Window.FindName("PluginSearchBox");
+            if (searchBox != null) searchBox.TextChanged += (sender, args) => RefreshPluginList();
+
+            var customBox = (TextBox)Window.FindName("PluginCustomBox");
+            if (customBox != null) customBox.TextChanged += (sender, args) => UpdatePluginActionState();
+
+            var list = (ListBox)Window.FindName("PluginList");
+            if (list != null)
+            {
+                list.ItemsSource = pluginCurrentRows;
+                list.AddHandler(CheckBox.ClickEvent, new RoutedEventHandler(OnPluginCheckBoxClick));
+            }
+
+            var probeBtn = (Button)Window.FindName("PluginProbeButton");
+            if (probeBtn != null) probeBtn.Click += async (sender, args) => await RunPluginSshAsync("probe", false);
+
+            var preflightBtn = (Button)Window.FindName("PluginPreflightButton");
+            if (preflightBtn != null) preflightBtn.Click += (sender, args) => RunPluginPreflight();
+
+            var installBtn = (Button)Window.FindName("PluginInstallButton");
+            if (installBtn != null) installBtn.Click += async (sender, args) => await RunPluginSshAsync("install", false);
+
+            var copyBtn = (Button)Window.FindName("PluginCopyButton");
+            if (copyBtn != null) copyBtn.Click += async (sender, args) => await RunPluginSshAsync("install", true);
+
+            var clearBtn = (Button)Window.FindName("PluginClearButton");
+            if (clearBtn != null) clearBtn.Click += (sender, args) =>
+            {
+                pluginSelectedIds.Clear();
+                var cb = (TextBox)Window.FindName("PluginCustomBox");
+                if (cb != null) cb.Text = "";
+                RefreshPluginList();
+            };
+
+            RefreshPluginList();
+            RefreshPluginSshSummary();
+        }
+
+        private void AddPluginCategoryButton(WrapPanel bar, string catId, string title)
+        {
+            var btn = new RadioButton
+            {
+                Content = title,
+                Tag = catId,
+                GroupName = "PluginCategory",
+                IsChecked = (catId == "all"),
+                Margin = new Thickness(0, 0, 2, 0),
+                Padding = new Thickness(11, 6, 11, 6),
+                FontSize = 12.5
+            };
+            btn.Checked += (sender, args) =>
+            {
+                var rb = sender as RadioButton;
+                if (rb != null && rb.Tag != null)
+                {
+                    pluginCategory = rb.Tag.ToString();
+                    RefreshPluginList();
+                }
+            };
+            bar.Children.Add(btn);
+        }
+
+        private bool ShowThemedDialog(string title, string message, string okText, string cancelText, bool isDanger)
+        {
+            var dlg = new Window
+            {
+                Owner = Window,
+                Title = title,
+                Width = 480,
+                SizeToContent = SizeToContent.Height,
+                MaxHeight = 520,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Resources = Window.Resources
+            };
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(20, 18, 20, 16),
+                Margin = new Thickness(12)
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "Panel");
+            card.SetResourceReference(Border.BorderBrushProperty, isDanger ? "Error" : "Stroke");
+
+            var root = new StackPanel();
+            var titleBlock = new TextBlock
+            {
+                Text = title,
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            titleBlock.SetResourceReference(TextBlock.ForegroundProperty, isDanger ? "Error" : "Ink");
+            root.Children.Add(titleBlock);
+
+            var scroll = new ScrollViewer
+            {
+                MaxHeight = 320,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(0, 0, 0, 16)
+            };
+            var msgBlock = new TextBlock
+            {
+                Text = message,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 20
+            };
+            msgBlock.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            scroll.Content = msgBlock;
+            root.Children.Add(scroll);
+
+            var btnRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+
+            if (!string.IsNullOrEmpty(cancelText))
+            {
+                var cancelBtn = new Button
+                {
+                    Content = cancelText,
+                    MinWidth = 88,
+                    MinHeight = 34,
+                    Margin = new Thickness(0, 0, 10, 0),
+                    Padding = new Thickness(14, 4, 14, 4)
+                };
+                cancelBtn.Click += (s, a) => { dlg.DialogResult = false; dlg.Close(); };
+                btnRow.Children.Add(cancelBtn);
+            }
+
+            var okBtn = new Button
+            {
+                Content = string.IsNullOrEmpty(okText) ? "确定" : okText,
+                MinWidth = 96,
+                MinHeight = 34,
+                Padding = new Thickness(16, 4, 16, 4)
+            };
+            okBtn.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+            okBtn.Click += (s, a) => { dlg.DialogResult = true; dlg.Close(); };
+            btnRow.Children.Add(okBtn);
+
+            root.Children.Add(btnRow);
+            card.Child = root;
+            dlg.Content = card;
+
+            dlg.MouseLeftButtonDown += (s, a) =>
+            {
+                if (a.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { dlg.DragMove(); } catch { }
+                }
+            };
+
+            return dlg.ShowDialog() == true;
+        }
+
+        private void UpdatePluginRowStatesInPlace()
+        {
+            for (int i = 0; i < pluginCurrentRows.Count; i++)
+            {
+                var row = pluginCurrentRows[i];
+                bool selected = pluginSelectedIds.Contains(row.Entry.id);
+                row.IsSelected = selected;
+                string conflictBadge = "";
+                if (!selected)
+                {
+                    var conflicts = PluginCatalog.GetSymmetricConflicts(pluginCatalog, row.Entry.id);
+                    for (int c = 0; c < conflicts.Count; c++)
+                    {
+                        if (pluginSelectedIds.Contains(conflicts[c]))
+                        {
+                            conflictBadge = "与 " + PluginCatalog.FormatShortName(pluginCatalog, conflicts[c]) + " 互斥";
+                            break;
+                        }
+                    }
+                }
+                row.ConflictBadgeText = conflictBadge;
+            }
+        }
+
+        private void OnPluginCheckBoxClick(object sender, RoutedEventArgs e)
+        {
+            var cb = e.OriginalSource as CheckBox;
+            if (cb == null || cb.Tag == null) return;
+            e.Handled = true;
+            string id = cb.Tag.ToString();
+
+            if (pluginSelectedIds.Contains(id))
+            {
+                pluginSelectedIds.Remove(id);
+                if (pluginCategory == "__selected__")
+                {
+                    for (int i = pluginCurrentRows.Count - 1; i >= 0; i--)
+                    {
+                        if (string.Equals(pluginCurrentRows[i].Entry.id, id, StringComparison.OrdinalIgnoreCase))
+                        {
+                            pluginCurrentRows.RemoveAt(i);
+                            break;
+                        }
+                    }
+                }
+                UpdatePluginRowStatesInPlace();
+                UpdatePluginActionState();
+                return;
+            }
+
+            var entry = PluginCatalog.FindById(pluginCatalog, id);
+            if (entry != null)
+            {
+                bool isHigh = string.Equals(entry.riskLevel, "high", StringComparison.OrdinalIgnoreCase);
+                bool isBuiltin = string.Equals(entry.sourceType, "builtin_only", StringComparison.OrdinalIgnoreCase);
+                if (isHigh || isBuiltin)
+                {
+                    string warnTitle = isHigh ? "高危插件确认" : "内置/慎装插件确认";
+                    string warnMsg = "你正在勾选「" + PluginCatalog.FormatDisplay(pluginCatalog, id) + "」。\n\n"
+                        + (isHigh ? "风险等级：高危\n" : "来源类型：内置/慎装\n")
+                        + (string.IsNullOrEmpty(entry.notes) ? "请确认当前固件环境兼容后再安装。" : "说明：" + entry.notes)
+                        + "\n\n是否仍然勾选？";
+                    if (!ShowThemedDialog(warnTitle, warnMsg, "仍然勾选", "取消", isHigh))
+                    {
+                        cb.IsChecked = false;
+                        return;
+                    }
+                }
+            }
+
+            var allConflicts = PluginCatalog.GetSymmetricConflicts(pluginCatalog, id);
+            var activeConflicts = new List<string>();
+            for (int i = 0; i < allConflicts.Count; i++)
+            {
+                if (pluginSelectedIds.Contains(allConflicts[i]))
+                    activeConflicts.Add(allConflicts[i]);
+            }
+
+            if (activeConflicts.Count > 0)
+            {
+                var names = new List<string>();
+                for (int i = 0; i < activeConflicts.Count; i++)
+                    names.Add("「" + PluginCatalog.FormatDisplay(pluginCatalog, activeConflicts[i]) + "」");
+                string targetLabel = "「" + PluginCatalog.FormatDisplay(pluginCatalog, id) + "」";
+                string msg = targetLabel + " 与已勾选的 " + string.Join("、", names.ToArray())
+                    + " 互斥（不能同时安装）。\n\n是否取消原勾选并改选 " + targetLabel + "？";
+                if (!ShowThemedDialog("互斥插件切换确认", msg, "切换选择", "保留原选", false))
+                {
+                    cb.IsChecked = false;
+                    return;
+                }
+                for (int i = 0; i < activeConflicts.Count; i++)
+                    pluginSelectedIds.Remove(activeConflicts[i]);
+            }
+
+            pluginSelectedIds.Add(id);
+            UpdatePluginRowStatesInPlace();
+            UpdatePluginActionState();
+        }
+
+        private void RefreshPluginList()
+        {
+            if (pluginCatalog == null) return;
+            var searchBox = (TextBox)Window.FindName("PluginSearchBox");
+            string q = searchBox != null ? searchBox.Text : "";
+
+            pluginCurrentRows.Clear();
+            for (int i = 0; i < pluginCatalog.plugins.Count; i++)
+            {
+                var item = pluginCatalog.plugins[i];
+                if (pluginCategory == "__selected__")
+                {
+                    if (!pluginSelectedIds.Contains(item.id)) continue;
+                }
+                else if (pluginCategory != "all" && !string.Equals(item.category, pluginCategory, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (!item.MatchesQuery(q)) continue;
+                pluginCurrentRows.Add(new PluginRow { Entry = item, IsSelected = pluginSelectedIds.Contains(item.id) });
+            }
+            UpdatePluginRowStatesInPlace();
+            UpdatePluginActionState();
+        }
+
+        private void RefreshPluginSshSummary()
+        {
+            var summary = Label("PluginSshSummary");
+            if (summary == null) return;
+            string host = Get<TextBox>("SshHost").Text.Trim();
+            string port = Get<TextBox>("SshPort").Text.Trim();
+            string user = Get<TextBox>("SshUser").Text.Trim();
+            summary.Text = "当前 SSH 目标：" + user + "@" + host + ":" + port + "（如需修改请前往「SSH 连接」页签）。支持 apk/opkg 自动识别与中文包自动补装。";
+        }
+
+        private void CollectPluginSelection(out List<PluginEntry> entries, out List<string> customPkgs)
+        {
+            entries = new List<PluginEntry>();
+            customPkgs = new List<string>();
+            if (pluginCatalog != null)
+            {
+                for (int i = 0; i < pluginCatalog.plugins.Count; i++)
+                {
+                    var item = pluginCatalog.plugins[i];
+                    if (pluginSelectedIds.Contains(item.id)) entries.Add(item);
+                }
+            }
+            var customBox = (TextBox)Window.FindName("PluginCustomBox");
+            if (customBox != null && !string.IsNullOrEmpty(customBox.Text))
+            {
+                string[] tokens = customBox.Text.Split(new char[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < tokens.Length; i++) customPkgs.Add(tokens[i].Trim());
+            }
+        }
+
+        private void UpdatePluginActionState()
+        {
+            List<PluginEntry> entries;
+            List<string> customPkgs;
+            CollectPluginSelection(out entries, out customPkgs);
+            int total = entries.Count + customPkgs.Count;
+            var btn = (Button)Window.FindName("PluginInstallButton");
+            if (btn != null) btn.Content = "终端一键安装 (" + total + ")";
+
+            var fb = Label("PluginFeedback");
+            if (fb == null) return;
+            if (total == 0)
+            {
+                fb.Foreground = muted;
+                fb.Text = "勾选上方插件或输入自定义包名后，点击「终端一键安装」。";
+                return;
+            }
+            var check = GetOrRunPluginPreflight(entries, customPkgs);
+            fb.Foreground = check.Errors.Count > 0 ? error : (check.WarningCount > 0 ? accent : success);
+            fb.Text = check.BuildCompactSummary();
+        }
+
+        private string BuildPluginSelectionKey(IList<PluginEntry> entries, IList<string> customPkgs)
+        {
+            var keys = new List<string>();
+            if (entries != null)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                    if (entries[i] != null) keys.Add("E:" + entries[i].id);
+            }
+            if (customPkgs != null)
+            {
+                for (int i = 0; i < customPkgs.Count; i++)
+                    keys.Add("C:" + (customPkgs[i] ?? "").Trim());
+            }
+            keys.Sort(StringComparer.OrdinalIgnoreCase);
+            return string.Join("|", keys.ToArray());
+        }
+
+        private PluginBatchCheckResult GetOrRunPluginPreflight(IList<PluginEntry> entries, IList<string> customPkgs)
+        {
+            string key = BuildPluginSelectionKey(entries, customPkgs);
+            if (pluginLastPreflightResult != null && string.Equals(pluginLastPreflightKey, key, StringComparison.Ordinal))
+            {
+                return pluginLastPreflightResult;
+            }
+            pluginLastPreflightKey = key;
+            pluginLastPreflightResult = PluginCatalog.CheckSelection(pluginCatalog, entries, customPkgs);
+            return pluginLastPreflightResult;
+        }
+
+        private Border CreateStatCard(string label, string value, string valueBrushKey)
+        {
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "Inset");
+            card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            var sp = new StackPanel();
+            var val = new TextBlock { Text = value, FontSize = 18, FontWeight = FontWeights.SemiBold };
+            val.SetResourceReference(TextBlock.ForegroundProperty, valueBrushKey);
+            var lbl = new TextBlock { Text = label, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0) };
+            lbl.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            sp.Children.Add(val);
+            sp.Children.Add(lbl);
+            card.Child = sp;
+            return card;
+        }
+
+        private Border CreateNoticeSection(string header, string accentBrushKey, string bgBrushKey, IList<PluginNoticeItem> items, bool prominent)
+        {
+            var box = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(14, 12, 14, 10),
+                Margin = new Thickness(0, 12, 0, 0)
+            };
+            box.SetResourceReference(Border.BackgroundProperty, bgBrushKey);
+            box.SetResourceReference(Border.BorderBrushProperty, accentBrushKey);
+
+            var sp = new StackPanel();
+            var hdr = new TextBlock
+            {
+                Text = header,
+                FontSize = prominent ? 15 : 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            hdr.SetResourceReference(TextBlock.ForegroundProperty, accentBrushKey);
+            sp.Children.Add(hdr);
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                var row = new StackPanel { Margin = new Thickness(0, 0, 0, i == items.Count - 1 ? 0 : 8) };
+                var title = new TextBlock
+                {
+                    Text = items[i].Title,
+                    FontSize = prominent ? 14 : 13,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                title.SetResourceReference(TextBlock.ForegroundProperty, prominent ? accentBrushKey : "Ink");
+                row.Children.Add(title);
+
+                if (!string.IsNullOrEmpty(items[i].Detail))
+                {
+                    var detail = new TextBlock
+                    {
+                        Text = items[i].Detail,
+                        FontSize = prominent ? 13 : 12.2,
+                        TextWrapping = TextWrapping.Wrap,
+                        LineHeight = prominent ? 20 : 18,
+                        Margin = new Thickness(0, 2, 0, 0)
+                    };
+                    detail.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+                    row.Children.Add(detail);
+                }
+                sp.Children.Add(row);
+            }
+            box.Child = sp;
+            return box;
+        }
+
+        private StackPanel CreatePillSection(string header, IList<string> names)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var hdr = new TextBlock
+            {
+                Text = header,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            hdr.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            sp.Children.Add(hdr);
+
+            var wrap = new WrapPanel();
+            for (int i = 0; i < names.Count; i++)
+            {
+                var pill = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(8, 3, 8, 3),
+                    Margin = new Thickness(0, 0, 6, 6)
+                };
+                pill.SetResourceReference(Border.BackgroundProperty, "Inset");
+                pill.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+                var t = new TextBlock { Text = names[i], FontSize = 12 };
+                t.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+                pill.Child = t;
+                wrap.Children.Add(pill);
+            }
+            sp.Children.Add(wrap);
+            return sp;
+        }
+
+        private void ShowPreflightReportDialog(string dialogTitle, PluginBatchCheckResult check, int totalCount)
+        {
+            bool hasDanger = check.Errors.Count > 0 || check.HighRiskItems.Count > 0;
+            var dlg = new Window
+            {
+                Owner = Window,
+                Title = dialogTitle,
+                Width = 560,
+                SizeToContent = SizeToContent.Height,
+                MaxHeight = 620,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Resources = Window.Resources
+            };
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(22, 18, 22, 16),
+                Margin = new Thickness(12)
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "Panel");
+            card.SetResourceReference(Border.BorderBrushProperty, hasDanger ? "Error" : "Stroke");
+
+            var root = new StackPanel();
+            var titleBlock = new TextBlock
+            {
+                Text = dialogTitle,
+                FontSize = 18,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            titleBlock.SetResourceReference(TextBlock.ForegroundProperty, check.Errors.Count > 0 ? "Error" : "Ink");
+            root.Children.Add(titleBlock);
+
+            int uniqueTotal = check.TotalUniqueCount;
+            var stats = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, -8, 2) };
+            stats.Children.Add(CreateStatCard(check.DuplicateCustomCount > 0 ? "去重总数" : "已选总数", uniqueTotal.ToString(), "Ink"));
+            stats.Children.Add(CreateStatCard("官方源", check.OfficialCount.ToString(), "Success"));
+            stats.Children.Add(CreateStatCard(check.HighRiskCount > 0 ? "第三方源（含高危 " + check.HighRiskCount + "）" : "第三方源", check.ThirdPartyCount.ToString(), check.HighRiskCount > 0 ? "Error" : "Accent"));
+            stats.Children.Add(CreateStatCard("预计空间", check.EstimatedMinOverlayMb + " MB", check.HighRiskCount > 0 ? "Error" : "Ink"));
+            root.Children.Add(stats);
+
+            var scroll = new ScrollViewer
+            {
+                MaxHeight = 380,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(0, 4, 0, 16)
+            };
+            var body = new StackPanel();
+
+            if (check.Errors.Count > 0)
+            {
+                var errItems = new List<PluginNoticeItem>();
+                for (int i = 0; i < check.Errors.Count; i++)
+                    errItems.Add(new PluginNoticeItem { Title = check.Errors[i], Detail = "" });
+                body.Children.Add(CreateNoticeSection("阻断错误（必须处理后才能安装）", "Error", "Pressed", errItems, true));
+            }
+
+            if (check.HighRiskItems.Count > 0)
+                body.Children.Add(CreateNoticeSection("高危操作警告（请务必提前备份）", "Error", "Pressed", check.HighRiskItems, true));
+
+            if (check.BuiltinItems.Count > 0)
+                body.Children.Add(CreateNoticeSection("内置/慎装提示", "Accent", "Selected", check.BuiltinItems, false));
+
+            if (check.OfficialNames.Count > 0)
+                body.Children.Add(CreatePillSection("官方源插件（共 " + check.OfficialNames.Count + " 个，可直接在线安装）", check.OfficialNames));
+
+            if (check.ThirdPartyNames.Count > 0)
+                body.Children.Add(CreatePillSection("第三方源插件（共 " + check.ThirdPartyNames.Count + " 个，官方原版源可能缺失）", check.ThirdPartyNames));
+
+            if (check.DuplicateCustomCount > 0)
+            {
+                var dupNote = new TextBlock
+                {
+                    Text = "已自动忽略 " + check.DuplicateCustomCount + " 个与勾选项重复的自定义包名。",
+                    FontSize = 12,
+                    Margin = new Thickness(0, 10, 0, 0)
+                };
+                dupNote.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                body.Children.Add(dupNote);
+            }
+
+            if (check.CustomNames.Count > 0)
+                body.Children.Add(CreatePillSection("自定义包名（未做目录元数据校验，共 " + check.CustomNames.Count + " 个）", check.CustomNames));
+
+            if (check.Errors.Count == 0 && check.HighRiskItems.Count == 0 && check.BuiltinItems.Count == 0 && check.ThirdPartyNames.Count == 0 && check.CustomNames.Count == 0)
+            {
+                var ok = new TextBlock
+                {
+                    Text = "未发现互斥冲突、高危操作或第三方源提示，可直接执行安装。",
+                    FontSize = 13.5,
+                    Margin = new Thickness(0, 12, 0, 4)
+                };
+                ok.SetResourceReference(TextBlock.ForegroundProperty, "Success");
+                body.Children.Add(ok);
+            }
+
+            scroll.Content = body;
+            root.Children.Add(scroll);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var okBtn = new Button { Content = "知道了", MinWidth = 96, MinHeight = 34, Padding = new Thickness(16, 4, 16, 4) };
+            okBtn.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+            okBtn.Click += (s, a) => { dlg.DialogResult = true; dlg.Close(); };
+            btnRow.Children.Add(okBtn);
+            root.Children.Add(btnRow);
+
+            card.Child = root;
+            dlg.Content = card;
+            dlg.MouseLeftButtonDown += (s, a) =>
+            {
+                if (a.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { dlg.DragMove(); } catch { }
+                }
+            };
+            dlg.ShowDialog();
+        }
+
+        private void RunPluginPreflight()
+        {
+            List<PluginEntry> entries;
+            List<string> customPkgs;
+            CollectPluginSelection(out entries, out customPkgs);
+            int total = entries.Count + customPkgs.Count;
+            if (total == 0)
+            {
+                ShowThemedDialog("预检提示", "请先勾选至少一个插件或在下方填写自定义包名。", "知道了", null, false);
+                return;
+            }
+            var check = GetOrRunPluginPreflight(entries, customPkgs);
+            string title = check.Errors.Count > 0 ? "预检未通过 — 存在阻断冲突" : "预检报告（" + check.TotalUniqueCount + " 个包）";
+            ShowPreflightReportDialog(title, check, total);
+        }
+
+        private async Task RunPluginSshAsync(string mode, bool copyOnly)
+        {
+            var fb = Label("PluginFeedback");
+            var pkgArgs = new List<string>();
+            if (mode == "install")
+            {
+                List<PluginEntry> entries;
+                List<string> customPkgs;
+                CollectPluginSelection(out entries, out customPkgs);
+                if (entries.Count == 0 && customPkgs.Count == 0)
+                {
+                    fb.Foreground = muted;
+                    fb.Text = "请先勾选至少一个插件或在上方填写自定义包名。";
+                    return;
+                }
+                var check = GetOrRunPluginPreflight(entries, customPkgs);
+                if (!check.CanProceed)
+                {
+                    fb.Foreground = error;
+                    fb.Text = check.BuildCompactSummary();
+                    ShowPreflightReportDialog("无法安装 — 请先处理阻断问题", check, entries.Count + customPkgs.Count);
+                    return;
+                }
+                for (int i = 0; i < entries.Count; i++) pkgArgs.Add(entries[i].id);
+                for (int i = 0; i < customPkgs.Count; i++)
+                {
+                    if (!pkgArgs.Contains(customPkgs[i])) pkgArgs.Add(customPkgs[i]);
+                }
+            }
+
+            string runner = PluginCatalog.LoadRunnerScript();
+            string invokeArgs = mode == "probe" ? "probe" : ("install " + string.Join(" ", pkgArgs.ToArray()));
+            string plainScript = runner + "\n";
+
+            if (copyOnly)
+            {
+                string copyText = "cat <<'RFI_EOF' | sh -s " + invokeArgs + "\n" + plainScript + "RFI_EOF\n";
+                Clipboard.SetText(copyText);
+                fb.Foreground = success;
+                fb.Text = "已复制在线插件执行脚本（" + pkgArgs.Count + " 个包），可在任意 SSH 终端粘贴执行。";
+                return;
+            }
+
+            string host = Get<TextBox>("SshHost").Text.Trim();
+            string user = Get<TextBox>("SshUser").Text.Trim();
+            int port;
+            if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+            {
+                fb.Foreground = error;
+                fb.Text = "请先在「SSH 连接」页签填写有效的主机、端口和用户名。";
+                return;
+            }
+
+            fb.Foreground = muted;
+            fb.Text = "正在检测 SSH 连通性 (" + host + ":" + port + ")…";
+            bool reachable = await CheckTcpReachableAsync(host, port);
+            if (!reachable)
+            {
+                fb.Foreground = error;
+                fb.Text = "[无法执行] 无法连接 " + host + ":" + port + "。";
+                return;
+            }
+
+            string gzB64;
+            using (var ms = new MemoryStream())
+            {
+                using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+                {
+                    byte[] raw = System.Text.Encoding.UTF8.GetBytes(plainScript);
+                    gz.Write(raw, 0, raw.Length);
+                }
+                gzB64 = Convert.ToBase64String(ms.ToArray());
+            }
+
+            string remoteCmd = "sh -c 'echo " + gzB64 + " | (base64 -d 2>/dev/null || openssl base64 -d -A) | (gzip -dc 2>/dev/null || zcat) | sh -s " + invokeArgs + "'";
+            string cmdArgs = "/k ssh -t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
+            if (cmdArgs.Length > 7900)
+            {
+                fb.Foreground = error;
+                fb.Text = "生成的命令行过长（" + cmdArgs.Length + " 字符），请使用「复制安装脚本」手动执行。";
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs) { UseShellExecute = true });
+                fb.Foreground = success;
+                fb.Text = mode == "probe"
+                    ? "已在终端启动环境探测：输入密码后查看 apk/opkg、架构与剩余空间。"
+                    : "已在终端启动在线插件安装（" + pkgArgs.Count + " 个包）：输入密码后将自动逐个安装。";
+            }
+            catch (Exception failure)
+            {
+                fb.Foreground = error;
+                fb.Text = "启动系统终端失败：" + failure.Message;
             }
         }
 

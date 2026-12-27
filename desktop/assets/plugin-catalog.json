@@ -1,0 +1,1858 @@
+{
+  "schemaVersion": 1,
+  "generated": "2026-12-27",
+  "note": "路舟在线插件目录初版：涵盖截图全部 100 个常用软件包。feed=官方/固件源可直接尝试安装；third_party=需第三方源或 PC 代下安装包；builtin_only=仅特定固件内置/不建议强装。",
+  "categories": [
+    {
+      "id": "network",
+      "name": "网络与穿透",
+      "order": 1
+    },
+    {
+      "id": "proxy_dns",
+      "name": "代理与 DNS",
+      "order": 2
+    },
+    {
+      "id": "storage",
+      "name": "存储与共享",
+      "order": 3
+    },
+    {
+      "id": "media_dl",
+      "name": "下载与媒体",
+      "order": 4
+    },
+    {
+      "id": "monitor_ops",
+      "name": "监控与运维",
+      "order": 5
+    },
+    {
+      "id": "control_hw",
+      "name": "管控与硬件",
+      "order": 6
+    }
+  ],
+  "plugins": [
+    {
+      "id": "luci-app-ddns",
+      "name": "动态域名解析",
+      "desc": "通用 DDNS 客户端，支持多家服务商",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "ddns",
+        "域名"
+      ],
+      "zhPkg": "luci-i18n-ddns-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-ddns-go",
+      "name": "DDNS-Go",
+      "desc": "轻量可视化动态域名解析工具",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "ddns",
+        "go",
+        "动态域名"
+      ],
+      "zhPkg": "luci-i18n-ddns-go-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 12,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-aliddns",
+      "name": "阿里云 DDNS",
+      "desc": "阿里云域名动态解析",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "aliyun",
+        "ddns",
+        "阿里"
+      ],
+      "zhPkg": "luci-i18n-aliddns-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-tencentddns",
+      "name": "腾讯云 DDNS",
+      "desc": "腾讯云 DNSPod 动态域名解析",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "dnspod",
+        "tencent",
+        "ddns",
+        "腾讯"
+      ],
+      "zhPkg": "luci-i18n-tencentddns-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-ddnsto",
+      "name": "DDNSTO",
+      "desc": "远程访问与内网穿透",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "穿透",
+        "远程访问",
+        "易有云"
+      ],
+      "zhPkg": "luci-i18n-ddnsto-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-frpc",
+      "name": "FRP 客户端",
+      "desc": "FRP 内网穿透客户端",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "frp",
+        "穿透",
+        "反向代理"
+      ],
+      "zhPkg": "luci-i18n-frpc-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 10,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-frps",
+      "name": "FRP 服务端",
+      "desc": "FRP 内网穿透服务端",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "frp",
+        "穿透",
+        "server"
+      ],
+      "zhPkg": "luci-i18n-frps-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 10,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-npc",
+      "name": "NPS 客户端",
+      "desc": "NPS 内网穿透客户端",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "nps",
+        "穿透"
+      ],
+      "zhPkg": "luci-i18n-npc-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-natmapt",
+      "name": "NATMap",
+      "desc": "利用 NAT1 打洞的端口映射与内网穿透",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "natmap",
+        "打洞",
+        "穿透"
+      ],
+      "zhPkg": "luci-i18n-natmapt-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-homeredirect",
+      "name": "端口转发",
+      "desc": "简易 TCP/UDP 端口转发管理",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "redirect",
+        "端口映射",
+        "转发"
+      ],
+      "zhPkg": "luci-i18n-homeredirect-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-socat",
+      "name": "Socat 端口转发",
+      "desc": "支持 IPv4/IPv6 的灵活端口转发",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "socat",
+        "转发",
+        "ipv6"
+      ],
+      "zhPkg": "luci-i18n-socat-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-zerotier",
+      "name": "ZeroTier",
+      "desc": "ZeroTier 虚拟局域网与异地组网",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "zt",
+        "组网",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-zerotier-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖内核 tun 模块"
+    },
+    {
+      "id": "luci-app-tailscale-community",
+      "name": "Tailscale",
+      "desc": "Tailscale 虚拟组网（社区版 LuCI）",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "tailscale",
+        "ts",
+        "组网",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-tailscale-community-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "二进制较大，小闪存硬路由慎装"
+    },
+    {
+      "id": "luci-app-easytier",
+      "name": "EasyTier",
+      "desc": "去中心化异地组网工具",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "组网",
+        "p2p",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-easytier-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-vnt2",
+      "name": "VNT 异地组网",
+      "desc": "轻量高效虚拟组网工具",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "vnt",
+        "组网",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-vnt2-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-wireguard",
+      "name": "WireGuard",
+      "desc": "现代轻量 VPN 组网协议",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "wg",
+        "vpn",
+        "组网"
+      ],
+      "zhPkg": "",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 kmod-wireguard，需与当前内核版本匹配"
+    },
+    {
+      "id": "luci-app-openvpn-plus",
+      "name": "OpenVPN Plus",
+      "desc": "OpenVPN 服务端与客户端",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "openvpn",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-openvpn-plus-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 6,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-ipsec-vpnd",
+      "name": "IPsec VPN",
+      "desc": "IPsec VPN 服务端",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "ipsec",
+        "l2tp",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-ipsec-vpnd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 6,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖内核加密与 IPsec 模块"
+    },
+    {
+      "id": "luci-app-softethervpn",
+      "name": "SoftEther VPN",
+      "desc": "多协议 VPN 服务端",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "softether",
+        "vpn"
+      ],
+      "zhPkg": "luci-i18n-softethervpn-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-easymesh",
+      "name": "EasyMesh",
+      "desc": "无线 Mesh 组网向导",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "mesh",
+        "组网",
+        "漫游"
+      ],
+      "zhPkg": "luci-i18n-easymesh-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-mwan3",
+      "name": "负载均衡",
+      "desc": "多 WAN 口负载均衡与故障转移",
+      "category": "network",
+      "sourceType": "feed",
+      "aliases": [
+        "mwan",
+        "多线",
+        "分流"
+      ],
+      "zhPkg": "luci-i18n-mwan3-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "传统规则可能依赖 iptables 兼容层，与 firewall4 需确认兼容性"
+    },
+    {
+      "id": "luci-app-syncdial",
+      "name": "多拨",
+      "desc": "单线多拨虚拟 WAN 口叠加",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "macvlan",
+        "多拨",
+        "叠加"
+      ],
+      "zhPkg": "luci-i18n-syncdial-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "依赖 kmod-macvlan，可能导致短暂断网重拨"
+    },
+    {
+      "id": "luci-app-ap-modem",
+      "name": "访问 AP/光猫",
+      "desc": "通过路由直接访问上级光猫或 AP 管理页",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "光猫",
+        "modem",
+        "ap"
+      ],
+      "zhPkg": "luci-i18n-ap-modem-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-gately",
+      "name": "网络网关工具集",
+      "desc": "多用途网关与分流工具集合",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "gateway",
+        "网关"
+      ],
+      "zhPkg": "luci-i18n-gately-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-device-gateway",
+      "name": "设备网关分配",
+      "desc": "按设备分配固定 IP、网关与 DNS",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "旁路由",
+        "网关",
+        "dns",
+        "dhcp"
+      ],
+      "zhPkg": "luci-i18n-device-gateway-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-lucky",
+      "name": "Lucky",
+      "desc": "集 DDNS/反代/端口转发/ACME 于一体的网络工具",
+      "category": "network",
+      "sourceType": "third_party",
+      "aliases": [
+        "lucky",
+        "反代",
+        "ddns",
+        "ssl"
+      ],
+      "zhPkg": "luci-i18n-lucky-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "体积较大，建议至少 20MB 可用空间"
+    },
+    {
+      "id": "luci-app-smartdns",
+      "name": "SmartDNS",
+      "desc": "多上游并发 DNS 优选与防污染",
+      "category": "proxy_dns",
+      "sourceType": "feed",
+      "aliases": [
+        "dns",
+        "smartdns"
+      ],
+      "zhPkg": "luci-i18n-smartdns-zh-cn",
+      "conflicts": [
+        "luci-app-mosdns",
+        "luci-app-adguardhome"
+      ],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "注意与 mosdns / adguardhome 的 53 端口冲突"
+    },
+    {
+      "id": "luci-app-mosdns",
+      "name": "MosDNS",
+      "desc": "灵活的 DNS 转发与分流插件",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "dns",
+        "mosdns",
+        "分流"
+      ],
+      "zhPkg": "luci-i18n-mosdns-zh-cn",
+      "conflicts": [
+        "luci-app-smartdns",
+        "luci-app-adguardhome"
+      ],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "注意与 smartdns / adguardhome 的 53 端口冲突"
+    },
+    {
+      "id": "luci-app-adguardhome",
+      "name": "AdGuard Home",
+      "desc": "ADG 网络级去广告与 DNS 管理",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "adg",
+        "adguard",
+        "去广告",
+        "dns"
+      ],
+      "zhPkg": "luci-i18n-adguardhome-zh-cn",
+      "conflicts": [
+        "luci-app-smartdns",
+        "luci-app-mosdns"
+      ],
+      "minOverlayMb": 35,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "二进制与规则库体积大，不建议 32MB 以下硬路由直装"
+    },
+    {
+      "id": "luci-app-adblock",
+      "name": "广告过滤",
+      "desc": "基于 DNS 的轻量广告过滤",
+      "category": "proxy_dns",
+      "sourceType": "feed",
+      "aliases": [
+        "adblock",
+        "去广告",
+        "dns"
+      ],
+      "zhPkg": "luci-i18n-adblock-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-shunt",
+      "name": "策略路由",
+      "desc": "基于规则的流量策略路由",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "shunt",
+        "分流",
+        "策略路由"
+      ],
+      "zhPkg": "luci-i18n-shunt-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "涉及路由表与防火墙规则调整"
+    },
+    {
+      "id": "luci-app-flowproxy",
+      "name": "代理分流",
+      "desc": "流量代理与分流管理",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "proxy",
+        "分流",
+        "代理"
+      ],
+      "zhPkg": "luci-i18n-flowproxy-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "如与 OpenBox / OpenClash 同用需避免透明代理冲突"
+    },
+    {
+      "id": "luci-app-substore",
+      "name": "Sub-Store",
+      "desc": "订阅链接管理与格式转换",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "substore",
+        "订阅",
+        "节点"
+      ],
+      "zhPkg": "luci-i18n-substore-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-unblockneteasemusic",
+      "name": "解锁网易云音乐",
+      "desc": "灰色歌曲解锁代理服务",
+      "category": "proxy_dns",
+      "sourceType": "third_party",
+      "aliases": [
+        "netease",
+        "网易云",
+        "音乐"
+      ],
+      "zhPkg": "luci-i18n-unblockneteasemusic-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 25,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 Node.js 运行时，占用空间与内存较多"
+    },
+    {
+      "id": "automount",
+      "name": "自动挂载",
+      "desc": "自动挂载 USB / 硬盘分区",
+      "category": "storage",
+      "sourceType": "feed",
+      "aliases": [
+        "usb",
+        "mount",
+        "挂载"
+      ],
+      "zhPkg": "",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "基础包，通常依赖 kmod-fs-* 文件系统驱动"
+    },
+    {
+      "id": "luci-app-diskman",
+      "name": "磁盘管理",
+      "desc": "可视化磁盘分区、格式化与 SMART 检测",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "disk",
+        "分区",
+        "硬盘"
+      ],
+      "zhPkg": "luci-i18n-diskman-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 5,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "分区操作存在数据丢失风险"
+    },
+    {
+      "id": "luci-app-partexp",
+      "name": "分区扩容",
+      "desc": "将剩余磁盘空间扩容到 Overlay/数据区",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "扩容",
+        "overlay",
+        "分区"
+      ],
+      "zhPkg": "luci-i18n-partexp-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "high",
+      "notes": "高危操作：涉及底层分区表修改，建议刷机前规划或操作前备份"
+    },
+    {
+      "id": "luci-app-cifs-mount",
+      "name": "共享盘挂载",
+      "desc": "挂载远程 SMB/CIFS 共享目录",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "cifs",
+        "smb",
+        "挂载"
+      ],
+      "zhPkg": "luci-i18n-cifs-mount-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 kmod-fs-cifs，需匹配内核版本"
+    },
+    {
+      "id": "luci-app-samba4",
+      "name": "Samba4 共享",
+      "desc": "功能完整的 SMB 文件共享服务",
+      "category": "storage",
+      "sourceType": "feed",
+      "aliases": [
+        "smb",
+        "samba",
+        "共享"
+      ],
+      "zhPkg": "luci-i18n-samba4-zh-cn",
+      "conflicts": [
+        "luci-app-ksmbd"
+      ],
+      "minOverlayMb": 12,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "与 ksmbd 占用相同 445 端口，二选一"
+    },
+    {
+      "id": "luci-app-ksmbd",
+      "name": "KSMBD 共享",
+      "desc": "内核级高性能 SMB 文件共享",
+      "category": "storage",
+      "sourceType": "feed",
+      "aliases": [
+        "smb",
+        "ksmbd",
+        "内核共享"
+      ],
+      "zhPkg": "luci-i18n-ksmbd-zh-cn",
+      "conflicts": [
+        "luci-app-samba4"
+      ],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 kmod-fs-ksmbd；与 samba4 互斥"
+    },
+    {
+      "id": "luci-app-unishare",
+      "name": "多种文件共享",
+      "desc": "统一管理 Samba / WebDAV 等共享",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "unishare",
+        "共享",
+        "webdav",
+        "smb"
+      ],
+      "zhPkg": "luci-i18n-unishare-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 6,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-vsftpd",
+      "name": "FTP 服务器",
+      "desc": "轻量 FTP 文件传输服务",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "ftp",
+        "vsftpd"
+      ],
+      "zhPkg": "luci-i18n-vsftpd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-webdav",
+      "name": "WebDAV",
+      "desc": "基于 Nginx 的 WebDAV 文件共享",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "webdav",
+        "nginx",
+        "网盘"
+      ],
+      "zhPkg": "luci-i18n-webdav-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 6,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-dufs",
+      "name": "Dufs 文件管理",
+      "desc": "轻量且支持 WebDAV 的文件服务",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "dufs",
+        "webdav",
+        "文件"
+      ],
+      "zhPkg": "luci-i18n-dufs-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 10,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-filebrowser-q",
+      "name": "FileBrowser",
+      "desc": "网页版文件管理与轻量网盘",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "filebrowser",
+        "网盘",
+        "文件"
+      ],
+      "zhPkg": "luci-i18n-filebrowser-q-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-kodexplorer",
+      "name": "可道云网盘",
+      "desc": "私有云网盘（依赖 PHP 环境）",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "kod",
+        "可道云",
+        "网盘"
+      ],
+      "zhPkg": "luci-i18n-kodexplorer-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 50,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "体积与内存占用较大，仅推荐 x86 或外挂扩容存储"
+    },
+    {
+      "id": "luci-app-openlist2",
+      "name": "OpenList2",
+      "desc": "多存储文件列表（原 AList 分支）",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "alist",
+        "openlist",
+        "网盘",
+        "挂载"
+      ],
+      "zhPkg": "luci-i18n-openlist2-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 40,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "体积较大，建议至少 40MB 可用空间"
+    },
+    {
+      "id": "luci-app-clouddrive2",
+      "name": "CloudDrive2",
+      "desc": "多云盘本地挂载管理工具",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "cd2",
+        "clouddrive",
+        "网盘",
+        "fuse"
+      ],
+      "zhPkg": "luci-i18n-clouddrive2-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 35,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 FUSE，建议外挂存储与大内存设备"
+    },
+    {
+      "id": "luci-app-clouddreve",
+      "name": "Cloudreve",
+      "desc": "自建多存储网盘系统",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "cloudreve",
+        "网盘"
+      ],
+      "zhPkg": "luci-i18n-clouddreve-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 35,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-linkease",
+      "name": "易有云",
+      "desc": "易有云文件管理与远程同步",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "linkease",
+        "易有云",
+        "网盘"
+      ],
+      "zhPkg": "luci-i18n-linkease-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-rclone",
+      "name": "Rclone",
+      "desc": "多云盘挂载与同步工具",
+      "category": "storage",
+      "sourceType": "third_party",
+      "aliases": [
+        "rclone",
+        "同步",
+        "云盘"
+      ],
+      "zhPkg": "luci-i18n-rclone-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 25,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-aria2",
+      "name": "Aria2 下载",
+      "desc": "多线程 HTTP/BT/磁力下载工具",
+      "category": "media_dl",
+      "sourceType": "feed",
+      "aliases": [
+        "aria2",
+        "下载",
+        "bt"
+      ],
+      "zhPkg": "luci-i18n-aria2-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 6,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-qbittorrent",
+      "name": "qBittorrent",
+      "desc": "全功能 BT/PT 下载工具",
+      "category": "media_dl",
+      "sourceType": "third_party",
+      "aliases": [
+        "qb",
+        "qbittorrent",
+        "bt",
+        "pt",
+        "下载"
+      ],
+      "zhPkg": "luci-i18n-qbittorrent-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 35,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "占用内存较高，推荐 x86 或大内存设备"
+    },
+    {
+      "id": "luci-app-transmission",
+      "name": "Transmission",
+      "desc": "轻量稳定的 BT/PT 下载工具",
+      "category": "media_dl",
+      "sourceType": "feed",
+      "aliases": [
+        "tr",
+        "transmission",
+        "bt",
+        "pt",
+        "下载"
+      ],
+      "zhPkg": "luci-i18n-transmission-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-minidlna",
+      "name": "MiniDLNA",
+      "desc": "局域网 DLNA 媒体共享服务",
+      "category": "media_dl",
+      "sourceType": "feed",
+      "aliases": [
+        "dlna",
+        "媒体",
+        "投屏"
+      ],
+      "zhPkg": "luci-i18n-minidlna-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-msd_lite",
+      "name": "IPTV 组播转单播",
+      "desc": "轻量 IPTV 组播转发服务",
+      "category": "media_dl",
+      "sourceType": "third_party",
+      "aliases": [
+        "iptv",
+        "组播",
+        "udpxy",
+        "msd"
+      ],
+      "zhPkg": "luci-i18n-msd_lite-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-iptvhelper",
+      "name": "IPTV 助手",
+      "desc": "辅助配置 IPTV 与组播转发",
+      "category": "media_dl",
+      "sourceType": "third_party",
+      "aliases": [
+        "iptv",
+        "组播"
+      ],
+      "zhPkg": "luci-i18n-iptvhelper-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-airplay2",
+      "name": "AirPlay2 音箱",
+      "desc": "将路由器变成 AirPlay2 音频接收端",
+      "category": "media_dl",
+      "sourceType": "third_party",
+      "aliases": [
+        "airplay",
+        "音箱",
+        "音频"
+      ],
+      "zhPkg": "luci-i18n-airplay2-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "需要连接 USB 声卡或音频设备"
+    },
+    {
+      "id": "luci-app-ttyd",
+      "name": "网页命令行",
+      "desc": "在 LuCI 中直接使用终端 Shell",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "ssh",
+        "terminal",
+        "终端",
+        "ttyd"
+      ],
+      "zhPkg": "luci-i18n-ttyd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-netdata",
+      "name": "Netdata",
+      "desc": "实时系统性能监测仪表盘",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "netdata",
+        "监控",
+        "性能"
+      ],
+      "zhPkg": "luci-i18n-netdata-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "后台常驻内存占用较高"
+    },
+    {
+      "id": "luci-app-nlbwmon",
+      "name": "流量统计",
+      "desc": "按设备/协议统计局域网流量",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "nlbwmon",
+        "流量",
+        "统计"
+      ],
+      "zhPkg": "luci-i18n-nlbwmon-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 3,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-wrtbwmon",
+      "name": "流量监控",
+      "desc": "按设备实时监控局域网流量",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "wrtbwmon",
+        "流量",
+        "监控"
+      ],
+      "zhPkg": "luci-i18n-wrtbwmon-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-bandix",
+      "name": "Bandix 流量限速",
+      "desc": "可视化流量监控与设备限速",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "bandix",
+        "流量",
+        "限速"
+      ],
+      "zhPkg": "luci-i18n-bandix-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-statistics",
+      "name": "Collectd 统计",
+      "desc": "长期历史性能曲线监控",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "collectd",
+        "statistics",
+        "监控",
+        "图表"
+      ],
+      "zhPkg": "luci-i18n-statistics-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 8,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "btop",
+      "name": "Btop 监控",
+      "desc": "命令行资源与进程监控工具",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "btop",
+        "htop",
+        "监控",
+        "top"
+      ],
+      "zhPkg": "",
+      "conflicts": [],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-fastnet",
+      "name": "网络体检/测速",
+      "desc": "路由网络连通性与测速工具",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "speedtest",
+        "测速",
+        "体检"
+      ],
+      "zhPkg": "luci-i18n-fastnet-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-routelink",
+      "name": "网络监控与管控",
+      "desc": "综合网络监控与流量管控",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "routelink",
+        "监控",
+        "管控"
+      ],
+      "zhPkg": "luci-i18n-routelink-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-fwlive",
+      "name": "防火墙实时视图",
+      "desc": "实时查看防火墙命中与连接状态",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "firewall",
+        "防火墙",
+        "日志"
+      ],
+      "zhPkg": "luci-i18n-fwlive-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-snmpd",
+      "name": "SNMP 服务",
+      "desc": "供 Zabbix/监控平台采集设备指标",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "snmp",
+        "监控"
+      ],
+      "zhPkg": "luci-i18n-snmpd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-taskplan",
+      "name": "定时/开机任务",
+      "desc": "可视化配置定时与开机自启脚本",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "cron",
+        "定时",
+        "任务",
+        "开机"
+      ],
+      "zhPkg": "luci-i18n-taskplan-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-watchcat",
+      "name": "断网检测重启",
+      "desc": "断网自动重启接口或整机",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "watchcat",
+        "断网",
+        "重启"
+      ],
+      "zhPkg": "luci-i18n-watchcat-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-timewol",
+      "name": "网络唤醒",
+      "desc": "按计划发送 WOL 魔术包唤醒电脑",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "wol",
+        "唤醒",
+        "etherwake"
+      ],
+      "zhPkg": "luci-i18n-timewol-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-cpulimit",
+      "name": "CPU 占用率限制",
+      "desc": "限制指定进程的 CPU 使用上限",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "cpu",
+        "限流",
+        "cpulimit"
+      ],
+      "zhPkg": "luci-i18n-cpulimit-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-hd-idle",
+      "name": "硬盘休眠",
+      "desc": "空闲时自动休眠外接机械硬盘",
+      "category": "monitor_ops",
+      "sourceType": "feed",
+      "aliases": [
+        "硬盘",
+        "休眠",
+        "hd-idle"
+      ],
+      "zhPkg": "luci-i18n-hd-idle-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-wechatpush",
+      "name": "通知推送",
+      "desc": "设备上下线/状态变化推送到微信/钉钉/Telegram",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "wechat",
+        "push",
+        "推送",
+        "通知"
+      ],
+      "zhPkg": "luci-i18n-wechatpush-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-run",
+      "name": ".run 安装程序",
+      "desc": "辅助执行 .run 格式插件安装包",
+      "category": "monitor_ops",
+      "sourceType": "third_party",
+      "aliases": [
+        "run",
+        "安装"
+      ],
+      "zhPkg": "luci-i18n-run-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "执行第三方脚本前请确认来源可信"
+    },
+    {
+      "id": "luci-app-accesscontrol-plus",
+      "name": "访问控制",
+      "desc": "按设备控制上网与访问规则",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "access",
+        "控制",
+        "断网"
+      ],
+      "zhPkg": "luci-i18n-accesscontrol-plus-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-parentcontrol",
+      "name": "家长控制",
+      "desc": "限制终端上网时段与网站",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "家长",
+        "儿童",
+        "上网控制"
+      ],
+      "zhPkg": "luci-i18n-parentcontrol-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-timecontrol",
+      "name": "上网时间控制",
+      "desc": "按星期与时间段管控设备联网",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "时间控制",
+        "断网",
+        "家长"
+      ],
+      "zhPkg": "luci-i18n-timecontrol-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-oaf",
+      "name": "应用过滤",
+      "desc": "识别并管控抖音/游戏等应用流量",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "oaf",
+        "应用过滤",
+        "家长"
+      ],
+      "zhPkg": "luci-i18n-oaf-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "强依赖专用内核模块 kmod-oaf，通常需固件预编译"
+    },
+    {
+      "id": "luci-app-wifischedule",
+      "name": "WiFi 计划任务",
+      "desc": "按时间段自动开关无线网络",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "wifi",
+        "定时",
+        "无线"
+      ],
+      "zhPkg": "luci-i18n-wifischedule-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-guest-wifi-js",
+      "name": "访客 WiFi",
+      "desc": "快速创建隔离的访客无线网络",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "guest",
+        "访客",
+        "wifi"
+      ],
+      "zhPkg": "luci-i18n-guest-wifi-js-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-apfree-wifidog",
+      "name": "无线认证",
+      "desc": "Portal 无线认证门户服务",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "wifidog",
+        "认证",
+        "portal"
+      ],
+      "zhPkg": "luci-i18n-apfree-wifidog-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-arpbind",
+      "name": "ARP 绑定",
+      "desc": "静态 IP/MAC 地址绑定防欺骗",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "arp",
+        "绑定",
+        "mac"
+      ],
+      "zhPkg": "luci-i18n-arpbind-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-qosmate",
+      "name": "QoS 流量控制",
+      "desc": "基于 Cake/HFSC 的现代 QoS 队列管理",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "qos",
+        "限速",
+        "bufferbloat"
+      ],
+      "zhPkg": "luci-i18n-qosmate-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": "依赖 kmod-sched-* 等内核模块"
+    },
+    {
+      "id": "luci-app-trafficctl",
+      "name": "流量限速",
+      "desc": "按 IP/设备进行上下行限速",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "traffic",
+        "限速",
+        "qos"
+      ],
+      "zhPkg": "luci-i18n-trafficctl-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-broadbandacc",
+      "name": "宽带提速",
+      "desc": "宽带提速客户端",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "提速",
+        "宽带"
+      ],
+      "zhPkg": "luci-i18n-broadbandacc-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-cupsd",
+      "name": "CUPS 打印服务",
+      "desc": "支持主流驱动的网络打印服务器",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "cups",
+        "打印",
+        "打印机"
+      ],
+      "zhPkg": "luci-i18n-cupsd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-p910nd",
+      "name": "USB 打印机",
+      "desc": "轻量 Raw 端口 USB 打印机共享",
+      "category": "control_hw",
+      "sourceType": "feed",
+      "aliases": [
+        "print",
+        "usb",
+        "打印机"
+      ],
+      "zhPkg": "luci-i18n-p910nd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-acme",
+      "name": "ACME 证书申请",
+      "desc": "自动申请与续期 Let's Encrypt HTTPS 证书",
+      "category": "control_hw",
+      "sourceType": "feed",
+      "aliases": [
+        "ssl",
+        "https",
+        "acme",
+        "证书"
+      ],
+      "zhPkg": "luci-i18n-acme-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 4,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-homeassistant",
+      "name": "Home Assistant",
+      "desc": "智能家居中枢（体积较大）",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "ha",
+        "智能家居",
+        "homeassistant"
+      ],
+      "zhPkg": "luci-i18n-homeassistant-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 150,
+      "archFilter": "x86_64|aarch64",
+      "riskLevel": "normal",
+      "notes": "强烈建议使用 Docker 或独立主机部署，不适合小闪存硬路由"
+    },
+    {
+      "id": "luci-app-hermes",
+      "name": "Hermes Agent",
+      "desc": "AI Agent 插件入口",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "hermes",
+        "agent",
+        "ai"
+      ],
+      "zhPkg": "luci-i18n-hermes-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-kaiplus",
+      "name": "KaiPlus AI 工作台",
+      "desc": "AI 工作台插件",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "kaiplus",
+        "ai"
+      ],
+      "zhPkg": "luci-i18n-kaiplus-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 20,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-store",
+      "name": "iStore 商店",
+      "desc": "iStore 插件商店（仅作 系统->软件包 的补充）",
+      "category": "control_hw",
+      "sourceType": "builtin_only",
+      "aliases": [
+        "istore",
+        "商店",
+        "store"
+      ],
+      "zhPkg": "luci-i18n-store-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "warn",
+      "notes": "iStoreOS 已内置；非兼容原版 OpenWrt 不建议强装"
+    },
+    {
+      "id": "luci-app-vlmcsd",
+      "name": "KMS 服务器",
+      "desc": "局域网 KMS 激活服务",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "kms",
+        "vlmcsd"
+      ],
+      "zhPkg": "luci-i18n-vlmcsd-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-uugamebooster",
+      "name": "UU 游戏加速器",
+      "desc": "网易 UU 主机/PC 游戏加速插件",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "uu",
+        "加速",
+        "游戏"
+      ],
+      "zhPkg": "luci-i18n-uugamebooster-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-xlnetacc",
+      "name": "迅雷快鸟",
+      "desc": "迅雷快鸟宽带提速",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "迅雷",
+        "快鸟",
+        "提速"
+      ],
+      "zhPkg": "luci-i18n-xlnetacc-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "luci-app-xunyou",
+      "name": "迅游加速器",
+      "desc": "迅游路由器游戏加速插件",
+      "category": "control_hw",
+      "sourceType": "third_party",
+      "aliases": [
+        "xunyou",
+        "迅游",
+        "加速"
+      ],
+      "zhPkg": "luci-i18n-xunyou-zh-cn",
+      "conflicts": [],
+      "minOverlayMb": 15,
+      "archFilter": "all",
+      "riskLevel": "normal",
+      "notes": ""
+    },
+    {
+      "id": "open-vm-tools",
+      "name": "Open-VM-Tools",
+      "desc": "VMware 虚拟机增强工具",
+      "category": "control_hw",
+      "sourceType": "feed",
+      "aliases": [
+        "vmware",
+        "esxi",
+        "vm"
+      ],
+      "zhPkg": "",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "x86_64|i386",
+      "riskLevel": "normal",
+      "notes": "仅在 VMware/ESXi 虚拟机环境下需要安装"
+    },
+    {
+      "id": "qemu-ga",
+      "name": "QEMU Guest Agent",
+      "desc": "PVE/KVM 虚拟机代理工具",
+      "category": "control_hw",
+      "sourceType": "feed",
+      "aliases": [
+        "qemu",
+        "pve",
+        "kvm",
+        "vm"
+      ],
+      "zhPkg": "",
+      "conflicts": [],
+      "minOverlayMb": 2,
+      "archFilter": "x86_64|aarch64",
+      "riskLevel": "normal",
+      "notes": "仅在 Proxmox VE / KVM 虚拟机环境下需要安装"
+    }
+  ]
+}

@@ -58,8 +58,8 @@ jobs:
               missing_sha = 0
               total_imgs = 0
               for d in devs:
-                  did = d.get('id')
-                  assert did and did not in seen, f'Duplicate/empty id {did} in {key}'
+                  did = (d.get('target') or '', d.get('id') or '')
+                  assert did[1] and did not in seen, f'Duplicate/empty id {did} in {key}'
                   seen.add(did)
                   for img in d.get('images') or []:
                       total_imgs += 1
@@ -113,7 +113,7 @@ jobs:
           fi
 
       - name: Upload catalog & presets artifact
-        uses: actions/upload-artifact@v4 # TODO: pin full 40-char commit SHA via `gh api repos/actions/upload-artifact/commits/v4 --jq .sha`
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: updated-catalog-and-presets
           path: |
@@ -148,7 +148,7 @@ jobs:
           "hash=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2 # TODO: upgrade to v3 (Node 24) & pin full 40-char commit SHA
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "路舟 ${{ steps.meta.outputs.tag }}"
@@ -162,7 +162,7 @@ jobs:
             dist/RouterFirmwareInstaller.exe.sha256
 
       - name: Upload Windows exe artifact
-        uses: actions/upload-artifact@v4 # TODO: pin full 40-char commit SHA via `gh api repos/actions/upload-artifact/commits/v4 --jq .sha`
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: RouterFirmwareInstaller-Windows-exe
           path: dist/RouterFirmwareInstaller.exe

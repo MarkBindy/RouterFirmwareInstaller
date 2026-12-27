@@ -58,8 +58,8 @@ jobs:
               missing_sha = 0
               total_imgs = 0
               for d in devs:
-                  did = d.get('id')
-                  assert did and did not in seen, f'Duplicate/empty id {did} in {key}'
+                  did = (d.get('target') or '', d.get('id') or '')
+                  assert did[1] and did not in seen, f'Duplicate/empty id {did} in {key}'
                   seen.add(did)
                   for img in d.get('images') or []:
                       total_imgs += 1
@@ -166,4 +166,5 @@ jobs:
         with:
           name: RouterFirmwareInstaller-Windows-exe
           path: dist/RouterFirmwareInstaller.exe
+
 

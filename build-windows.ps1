@@ -28,7 +28,7 @@ try {
 finally { $resources.Dispose() }
 $framework = Split-Path -Parent $compiler
 $wpf = Join-Path $framework 'WPF'
-$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'PluginCatalog.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
+$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'PluginCatalog.cs', 'ConPtyTerminal.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
     ForEach-Object { Join-Path $root "desktop/$_" }
 $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     "/reference:$wpf\PresentationFramework.dll", "/reference:$wpf\PresentationCore.dll", "/reference:$wpf\WindowsBase.dll",

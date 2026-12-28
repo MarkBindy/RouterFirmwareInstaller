@@ -1,0 +1,711 @@
+using Microsoft.Win32.SafeHandles;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace RouterFirmwareInstaller
+{
+    internal static class NetworkGatewayHelper
+    {
+        public static string GetPrimaryIpv4Gateway()
+        {
+            try
+            {
+                var candidates = new List<KeyValuePair<int, string>>();
+                var nics = NetworkInterface.GetAllNetworkInterfaces();
+                for (int i = 0; i < nics.Length; i++)
+                {
+                    var nic = nics[i];
+                    if (nic == null || nic.OperationalStatus != OperationalStatus.Up) continue;
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                        nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+
+                    IPInterfaceProperties props;
+                    try { props = nic.GetIPProperties(); }
+                    catch (Exception) { continue; }
+                    if (props == null || props.GatewayAddresses == null) continue;
+
+                    for (int g = 0; g < props.GatewayAddresses.Count; g++)
+                    {
+                        var gw = props.GatewayAddresses[g].Address;
+                        if (gw == null || gw.AddressFamily != AddressFamily.InterNetwork) continue;
+                        if (gw.Equals(IPAddress.Any) || gw.Equals(IPAddress.None)) continue;
+
+                        int score = 10;
+                        if (nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet ||
+                            nic.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet) score = 1;
+                        else if (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) score = 2;
+
+                        string desc = (nic.Description ?? "").ToLowerInvariant();
+                        if (desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("hyper-v") ||
+                            desc.Contains("tap") || desc.Contains("tun") || desc.Contains("wintun") || desc.Contains("vpn"))
+                            score += 20;
+
+                        candidates.Add(new KeyValuePair<int, string>(score, gw.ToString()));
+                    }
+                }
+                if (candidates.Count == 0) return null;
+                candidates.Sort(delegate(KeyValuePair<int, string> a, KeyValuePair<int, string> b)
+                {
+                    return a.Key.CompareTo(b.Key);
+                });
+                return candidates[0].Value;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+
+    internal enum AnsiTokenKind
+    {
+        Text,
+        NewLine,
+        CarriageReturn,
+        Backspace
+    }
+
+    internal sealed class AnsiToken
+    {
+        public AnsiTokenKind Kind { get; set; }
+        public string Text { get; set; }
+        public string ColorKey { get; set; }
+        public bool Bold { get; set; }
+    }
+
+    internal sealed class AnsiStreamParser
+    {
+        private int state = 0; // 0=normal, 1=esc, 2=csi, 3=osc, 4=osc_esc
+        private readonly StringBuilder seq = new StringBuilder();
+        private readonly StringBuilder textBuf = new StringBuilder();
+        private string currentColor = "Ink";
+        private bool currentBold = false;
+        private bool pendingCr = false;
+
+        public List<AnsiToken> Feed(string input)
+        {
+            var tokens = new List<AnsiToken>();
+            if (string.IsNullOrEmpty(input)) return tokens;
+
+            for (int i = 0; i < input.Length; i++)
+            {
+                char ch = input[i];
+                if (state == 0)
+                {
+                    if (ch == '\x1b')
+                    {
+                        FlushText(tokens);
+                        pendingCr = false;
+                        state = 1;
+                        seq.Length = 0;
+                    }
+                    else if (ch == '\r')
+                    {
+                        FlushText(tokens);
+                        pendingCr = true;
+                    }
+                    else if (ch == '\n')
+                    {
+                        FlushText(tokens);
+                        pendingCr = false;
+                        tokens.Add(new AnsiToken { Kind = AnsiTokenKind.NewLine });
+                    }
+                    else if (ch == '\b')
+                    {
+                        FlushText(tokens);
+                        pendingCr = false;
+                        tokens.Add(new AnsiToken { Kind = AnsiTokenKind.Backspace });
+                    }
+                    else if (ch == '\x07')
+                    {
+                        // BEL - ignore
+                    }
+                    else if (ch >= ' ' || ch == '\t')
+                    {
+                        if (pendingCr)
+                        {
+                            tokens.Add(new AnsiToken { Kind = AnsiTokenKind.CarriageReturn });
+                            pendingCr = false;
+                        }
+                        textBuf.Append(ch);
+                    }
+                }
+                else if (state == 1)
+                {
+                    if (ch == '[')
+                    {
+                        state = 2;
+                        seq.Length = 0;
+                    }
+                    else if (ch == ']')
+                    {
+                        state = 3;
+                        seq.Length = 0;
+                    }
+                    else if (ch == '(' || ch == ')' || ch == '*' || ch == '+')
+                    {
+                        // Wait for one charset byte then return to normal; simplify by dropping sequence
+                        state = 5;
+                    }
+                    else
+                    {
+                        state = 0;
+                    }
+                }
+                else if (state == 2)
+                {
+                    if (ch >= 0x40 && ch <= 0x7E)
+                    {
+                        if (ch == 'm') ApplySgr(seq.ToString());
+                        state = 0;
+                        seq.Length = 0;
+                    }
+                    else if (seq.Length < 128)
+                    {
+                        seq.Append(ch);
+                    }
+                    else
+                    {
+                        state = 0;
+                        seq.Length = 0;
+                    }
+                }
+                else if (state == 3)
+                {
+                    if (ch == '\x07')
+                    {
+                        state = 0;
+                        seq.Length = 0;
+                    }
+                    else if (ch == '\x1b')
+                    {
+                        state = 4;
+                    }
+                    else if (seq.Length > 512)
+                    {
+                        state = 0;
+                        seq.Length = 0;
+                    }
+                    else
+                    {
+                        seq.Append(ch);
+                    }
+                }
+                else if (state == 4)
+                {
+                    state = 0;
+                    seq.Length = 0;
+                }
+                else if (state == 5)
+                {
+                    state = 0;
+                }
+            }
+            FlushText(tokens);
+            return tokens;
+        }
+
+        private void FlushText(List<AnsiToken> tokens)
+        {
+            if (textBuf.Length == 0) return;
+            tokens.Add(new AnsiToken
+            {
+                Kind = AnsiTokenKind.Text,
+                Text = textBuf.ToString(),
+                ColorKey = currentColor,
+                Bold = currentBold
+            });
+            textBuf.Length = 0;
+        }
+
+        private void ApplySgr(string paramsText)
+        {
+            if (string.IsNullOrEmpty(paramsText))
+            {
+                currentColor = "Ink";
+                currentBold = false;
+                return;
+            }
+            string[] parts = paramsText.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int code = 0;
+                if (parts[i].Length == 0) code = 0;
+                else if (!int.TryParse(parts[i], out code)) continue;
+
+                if (code == 0)
+                {
+                    currentColor = "Ink";
+                    currentBold = false;
+                }
+                else if (code == 1)
+                {
+                    currentBold = true;
+                }
+                else if (code == 22)
+                {
+                    currentBold = false;
+                }
+                else if (code == 39)
+                {
+                    currentColor = "Ink";
+                }
+                else if (code == 31 || code == 91)
+                {
+                    currentColor = "Error";
+                }
+                else if (code == 32 || code == 92)
+                {
+                    currentColor = "Success";
+                }
+                else if (code == 33 || code == 93 || code == 34 || code == 94 || code == 36 || code == 96)
+                {
+                    currentColor = "Accent";
+                }
+                else if (code == 90 || code == 2)
+                {
+                    currentColor = "Muted";
+                }
+                else if (code == 37 || code == 97 || code == 30)
+                {
+                    currentColor = "Ink";
+                }
+                else if (code == 38 || code == 48)
+                {
+                    // Skip 256-color or truecolor parameters
+                    if (i + 1 < parts.Length)
+                    {
+                        int mode;
+                        if (int.TryParse(parts[i + 1], out mode))
+                        {
+                            if (mode == 5) i += 2;
+                            else if (mode == 2) i += 4;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    internal sealed class ConPtySession : IDisposable
+    {
+        private const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+        private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
+        private static readonly IntPtr PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = new IntPtr(0x00020016);
+        private const uint INFINITE = 0xFFFFFFFF;
+        private const uint STILL_ACTIVE = 259;
+
+        private IntPtr hPC = IntPtr.Zero;
+        private IntPtr hProcess = IntPtr.Zero;
+        private IntPtr hThread = IntPtr.Zero;
+        private IntPtr attributeList = IntPtr.Zero;
+        private FileStream inputStream;
+        private FileStream outputStream;
+        private Thread readThread;
+        private Thread waitThread;
+        private readonly object writeLock = new object();
+        private volatile bool disposed;
+        private volatile bool exitRaised;
+
+        public event Action<string> OutputReceived;
+        public event Action<int> Exited;
+
+        public bool IsRunning
+        {
+            get
+            {
+                if (disposed || hProcess == IntPtr.Zero) return false;
+                uint code;
+                if (GetExitCodeProcess(hProcess, out code)) return code == STILL_ACTIVE;
+                return false;
+            }
+        }
+
+        public static bool IsSupported
+        {
+            get
+            {
+                try
+                {
+                    IntPtr mod = GetModuleHandle("kernel32.dll");
+                    if (mod == IntPtr.Zero) return false;
+                    return GetProcAddress(mod, "CreatePseudoConsole") != IntPtr.Zero;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
+
+        public static string FindSshExecutable()
+        {
+            try
+            {
+                string sysPath = Path.Combine(Environment.SystemDirectory, "OpenSSH\\ssh.exe");
+                if (File.Exists(sysPath)) return sysPath;
+
+                string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (!string.IsNullOrEmpty(winDir))
+                {
+                    string sysNative = Path.Combine(winDir, "Sysnative\\OpenSSH\\ssh.exe");
+                    if (File.Exists(sysNative)) return sysNative;
+                    string sys32 = Path.Combine(winDir, "System32\\OpenSSH\\ssh.exe");
+                    if (File.Exists(sys32)) return sys32;
+                }
+
+                string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+                string[] dirs = pathEnv.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    try
+                    {
+                        string candidate = Path.Combine(dirs[i].Trim(), "ssh.exe");
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        public void Start(string commandLine, short cols, short rows)
+        {
+            if (cols < 20) cols = 80;
+            if (rows < 5) rows = 24;
+
+            SafeFileHandle ptyInputRead;
+            SafeFileHandle ourInputWrite;
+            SafeFileHandle ourOutputRead;
+            SafeFileHandle ptyOutputWrite;
+
+            var sa = new SECURITY_ATTRIBUTES();
+            sa.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+            sa.bInheritHandle = false;
+
+            if (!CreatePipe(out ptyInputRead, out ourInputWrite, ref sa, 0))
+                throw new InvalidOperationException("无法创建终端输入管道（错误 " + Marshal.GetLastWin32Error() + "）。");
+
+            if (!CreatePipe(out ourOutputRead, out ptyOutputWrite, ref sa, 0))
+            {
+                ptyInputRead.Dispose();
+                ourInputWrite.Dispose();
+                throw new InvalidOperationException("无法创建终端输出管道（错误 " + Marshal.GetLastWin32Error() + "）。");
+            }
+
+            try
+            {
+                var size = new COORD { X = cols, Y = rows };
+                int hr = CreatePseudoConsole(size, ptyInputRead, ptyOutputWrite, 0, out hPC);
+                if (hr != 0)
+                    throw new InvalidOperationException("创建 ConPTY 伪终端失败（HRESULT 0x" + hr.ToString("X8") + "）。");
+
+                // PseudoConsole now duplicates these handles internally; close our copies.
+                ptyInputRead.Dispose();
+                ptyInputRead = null;
+                ptyOutputWrite.Dispose();
+                ptyOutputWrite = null;
+
+                IntPtr lpSize = IntPtr.Zero;
+                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref lpSize);
+                attributeList = Marshal.AllocHGlobal(lpSize);
+                if (!InitializeProcThreadAttributeList(attributeList, 1, 0, ref lpSize))
+                    throw new InvalidOperationException("初始化进程属性表失败（错误 " + Marshal.GetLastWin32Error() + "）。");
+
+                if (!UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hPC, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
+                    throw new InvalidOperationException("绑定伪终端属性失败（错误 " + Marshal.GetLastWin32Error() + "）。");
+
+                var siEx = new STARTUPINFOEX();
+                siEx.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
+                siEx.lpAttributeList = attributeList;
+
+                var cmdBuf = new StringBuilder(commandLine);
+                PROCESS_INFORMATION pi;
+                bool ok = CreateProcessW(
+                    null,
+                    cmdBuf,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    false,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                    IntPtr.Zero,
+                    null,
+                    ref siEx,
+                    out pi);
+
+                if (!ok)
+                    throw new InvalidOperationException("启动内置 SSH 进程失败（错误 " + Marshal.GetLastWin32Error() + "）。");
+
+                hProcess = pi.hProcess;
+                hThread = pi.hThread;
+
+                inputStream = new FileStream(ourInputWrite, FileAccess.Write, 4096, false);
+                outputStream = new FileStream(ourOutputRead, FileAccess.Read, 4096, false);
+
+                readThread = new Thread(ReadLoop) { IsBackground = true, Name = "ConPtyReader" };
+                readThread.Start();
+
+                waitThread = new Thread(WaitLoop) { IsBackground = true, Name = "ConPtyWaiter" };
+                waitThread.Start();
+            }
+            catch
+            {
+                if (ptyInputRead != null) ptyInputRead.Dispose();
+                if (ptyOutputWrite != null) ptyOutputWrite.Dispose();
+                if (inputStream == null && ourInputWrite != null) ourInputWrite.Dispose();
+                if (outputStream == null && ourOutputRead != null) ourOutputRead.Dispose();
+                Dispose();
+                throw;
+            }
+        }
+
+        private void ReadLoop()
+        {
+            byte[] buf = new byte[4096];
+            char[] chars = new char[4096];
+            Decoder decoder = Encoding.UTF8.GetDecoder();
+            try
+            {
+                while (!disposed && outputStream != null)
+                {
+                    int read = outputStream.Read(buf, 0, buf.Length);
+                    if (read <= 0) break;
+                    int charCount = decoder.GetChars(buf, 0, read, chars, 0, false);
+                    if (charCount > 0)
+                    {
+                        var handler = OutputReceived;
+                        if (handler != null) handler(new string(chars, 0, charCount));
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private void WaitLoop()
+        {
+            int exitCode = -1;
+            try
+            {
+                IntPtr proc = hProcess;
+                if (proc != IntPtr.Zero)
+                {
+                    WaitForSingleObject(proc, INFINITE);
+                    uint code;
+                    if (GetExitCodeProcess(proc, out code)) exitCode = unchecked((int)code);
+                }
+                Thread reader = readThread;
+                if (reader != null && reader.IsAlive)
+                {
+                    try { reader.Join(350); } catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+            if (!exitRaised)
+            {
+                exitRaised = true;
+                var handler = Exited;
+                if (handler != null) handler(exitCode);
+            }
+        }
+
+        public void WriteText(string text)
+        {
+            if (disposed || string.IsNullOrEmpty(text)) return;
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            lock (writeLock)
+            {
+                if (disposed || inputStream == null) return;
+                try
+                {
+                    inputStream.Write(bytes, 0, bytes.Length);
+                    inputStream.Flush();
+                }
+                catch (Exception) { }
+            }
+        }
+
+        public void Resize(short cols, short rows)
+        {
+            if (disposed || hPC == IntPtr.Zero) return;
+            if (cols < 20) cols = 20;
+            if (rows < 5) rows = 5;
+            try { ResizePseudoConsole(hPC, new COORD { X = cols, Y = rows }); }
+            catch (Exception) { }
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+
+            try
+            {
+                lock (writeLock)
+                {
+                    if (inputStream != null)
+                    {
+                        try { inputStream.Dispose(); } catch (Exception) { }
+                        inputStream = null;
+                    }
+                }
+                if (hPC != IntPtr.Zero)
+                {
+                    try { ClosePseudoConsole(hPC); } catch (Exception) { }
+                    hPC = IntPtr.Zero;
+                }
+                if (outputStream != null)
+                {
+                    try { outputStream.Dispose(); } catch (Exception) { }
+                    outputStream = null;
+                }
+                if (hProcess != IntPtr.Zero)
+                {
+                    uint code;
+                    if (GetExitCodeProcess(hProcess, out code) && code == STILL_ACTIVE)
+                    {
+                        try { TerminateProcess(hProcess, 1); } catch (Exception) { }
+                    }
+                }
+                if (attributeList != IntPtr.Zero)
+                {
+                    try { DeleteProcThreadAttributeList(attributeList); } catch (Exception) { }
+                    try { Marshal.FreeHGlobal(attributeList); } catch (Exception) { }
+                    attributeList = IntPtr.Zero;
+                }
+                if (hThread != IntPtr.Zero)
+                {
+                    try { CloseHandle(hThread); } catch (Exception) { }
+                    hThread = IntPtr.Zero;
+                }
+                if (hProcess != IntPtr.Zero)
+                {
+                    try { CloseHandle(hProcess); } catch (Exception) { }
+                    hProcess = IntPtr.Zero;
+                }
+            }
+            catch (Exception) { }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COORD
+        {
+            public short X;
+            public short Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SECURITY_ATTRIBUTES
+        {
+            public int nLength;
+            public IntPtr lpSecurityDescriptor;
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool bInheritHandle;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFO
+        {
+            public int cb;
+            public string lpReserved;
+            public string lpDesktop;
+            public string lpTitle;
+            public int dwX;
+            public int dwY;
+            public int dwXSize;
+            public int dwYSize;
+            public int dwXCountChars;
+            public int dwYCountChars;
+            public int dwFillAttribute;
+            public int dwFlags;
+            public short wShowWindow;
+            public short cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput;
+            public IntPtr hStdOutput;
+            public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct STARTUPINFOEX
+        {
+            public STARTUPINFO StartupInfo;
+            public IntPtr lpAttributeList;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess;
+            public IntPtr hThread;
+            public int dwProcessId;
+            public int dwThreadId;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern int CreatePseudoConsole(COORD size, SafeFileHandle hInput, SafeFileHandle hOutput, uint dwFlags, out IntPtr phPC);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern int ResizePseudoConsole(IntPtr hPC, COORD size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern void ClosePseudoConsole(IntPtr hPC);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, int nSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr attribute, IntPtr lpValue, IntPtr cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreateProcessW(
+            string lpApplicationName,
+            StringBuilder lpCommandLine,
+            IntPtr lpProcessAttributes,
+            IntPtr lpThreadAttributes,
+            [MarshalAs(UnmanagedType.Bool)] bool bInheritHandles,
+            uint dwCreationFlags,
+            IntPtr lpEnvironment,
+            string lpCurrentDirectory,
+            ref STARTUPINFOEX lpStartupInfo,
+            out PROCESS_INFORMATION lpProcessInformation);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+    }
+}

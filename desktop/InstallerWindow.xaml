@@ -235,9 +235,64 @@
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
       <Setter Property="Padding" Value="9,6" />
       <Setter Property="MinHeight" Value="33" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Hover}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Pressed}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+          <Setter Property="Cursor" Value="Arrow" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
     <Style x:Key="DetailAction" TargetType="Button" BasedOn="{StaticResource Quiet}">
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style x:Key="SearchClearButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Pressed}" />
+          <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Selected}" />
+          <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+          <Setter Property="Cursor" Value="Arrow" />
+        </Trigger>
+      </Style.Triggers>
     </Style>
     <Style x:Key="CaptionButton" TargetType="Button">
       <Setter Property="Width" Value="42" />
@@ -531,6 +586,7 @@
         <Trigger Property="IsEnabled" Value="False">
           <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
+          <Setter Property="Foreground" Value="{DynamicResource Muted}" />
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -572,6 +628,7 @@
           </StackPanel>
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button x:Name="TerminalToggleButton" Style="{StaticResource Quiet}" Content="内置终端" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" ToolTip="展开或收起内置 SSH 终端面板" />
           <Button x:Name="ThemeButton" Style="{StaticResource Quiet}" Content="主题 ▾" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" />
           <Button x:Name="AboutButton" Style="{StaticResource Quiet}" Content="关于" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" Margin="0,0,8,0" />
           <Button x:Name="WinMinButton" Style="{StaticResource CaptionButton}" ToolTip="最小化">
@@ -612,10 +669,10 @@
             <Grid Margin="10,0,5,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.6" VerticalAlignment="Center" HorizontalAlignment="Left" Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16" />
-              <TextBox x:Name="SearchBox" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" BorderThickness="0" Padding="0" VerticalContentAlignment="Center" AutomationProperties.Name="搜索设备型号" />
+              <TextBox x:Name="SearchBox" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" BorderThickness="0" Padding="0" Margin="0,0,4,0" VerticalContentAlignment="Center" AutomationProperties.Name="搜索设备型号" />
               <TextBlock x:Name="SearchHint" Grid.Column="1" Text="搜索型号或平台" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" IsHitTestVisible="False" />
-              <TextBlock x:Name="SearchShortcut" Grid.Column="2" Text="Ctrl+F" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" Margin="5,0,4,0" />
-              <Button x:Name="ClearSearch" Grid.Column="2" Content="清除" Style="{StaticResource Quiet}" Visibility="Collapsed" MinHeight="29" Padding="6,2" />
+              <TextBlock x:Name="SearchShortcut" Grid.Column="2" Text="Ctrl+F" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" Margin="5,0,4,0" IsHitTestVisible="False" />
+              <Button x:Name="ClearSearch" Grid.Column="2" Content="清除" Style="{StaticResource SearchClearButton}" Visibility="Collapsed" Margin="2,0,2,0" />
             </Grid>
           </Border>
           <DockPanel Grid.Row="3" Margin="1,0,2,5" LastChildFill="True" MinHeight="28">
@@ -647,7 +704,7 @@
 
       <Border Grid.Column="2" Background="{DynamicResource Workspace}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="15" ClipToBounds="True">
         <Grid>
-          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
           <Border x:Name="StageBar" Grid.Row="0" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="20,10">
             <DockPanel LastChildFill="True">
               <Button x:Name="DownloadsButton" DockPanel.Dock="Right" Content="已下载镜像" Style="{StaticResource Quiet}" Padding="10,4" MinHeight="30" FontSize="13" />
@@ -668,19 +725,22 @@
                 <Grid Margin="0,0,0,12">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="2.5*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                   <StackPanel>
-                    <TextBlock Text="主机 IP / 域名" Margin="0,0,0,5" />
+                    <DockPanel Margin="0,0,0,5">
+                      <Button x:Name="SshFillGatewayButton" DockPanel.Dock="Right" Content="填入网关" Style="{StaticResource Quiet}" Padding="7,1" MinHeight="22" FontSize="12" ToolTip="读取当前活动网卡 IPv4 默认网关并填入（不静默覆盖）" />
+                      <TextBlock Text="主机 IP / 域名" VerticalAlignment="Center" />
+                    </DockPanel>
                     <TextBox x:Name="SshHost" Text="192.168.1.1" Style="{StaticResource InputField}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
                   </StackPanel>
                   <StackPanel Grid.Column="2">
-                    <TextBlock Text="端口" Margin="0,0,0,5" />
-                    <TextBox x:Name="SshPort" Text="22" Style="{StaticResource InputField}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                    <TextBlock Text="端口" Margin="0,0,0,5" VerticalAlignment="Center" MinHeight="22" />
+                    <TextBox x:Name="SshPort" Text="22" MaxLength="5" Style="{StaticResource InputField}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
                   </StackPanel>
                 </Grid>
                 <TextBlock Text="用户名" Margin="0,0,0,5" />
                 <TextBox x:Name="SshUser" Text="root" Style="{StaticResource InputField}" Margin="0,0,0,14" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
                 <WrapPanel>
-                  <Button x:Name="SshConnectButton" Content="打开 SSH 终端" Style="{StaticResource Primary}" MinWidth="138" Margin="0,0,10,6" />
-                  <Button x:Name="SshCopyButton" Content="复制连接命令" Margin="0,0,0,6" />
+                  <Button x:Name="SshConnectButton" Content="打开 SSH 终端" Style="{StaticResource Primary}" MinWidth="138" VerticalAlignment="Center" Margin="0,0,10,6" />
+                  <Button x:Name="SshCopyButton" Content="复制连接命令" VerticalAlignment="Center" Margin="0,0,0,6" />
                 </WrapPanel>
                 <TextBlock x:Name="SshFeedback" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,8,0,0" />
 
@@ -692,8 +752,13 @@
                       <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="1*" /></Grid.ColumnDefinitions>
                       <StackPanel>
                         <TextBlock Text="可选：新 LAN 管理 IP（留空不修改）" FontSize="13" Margin="0,0,0,4" />
-                        <TextBox x:Name="SshInitLanIp" Style="{StaticResource InputField}"
-                                 ToolTip="示例 192.168.8.1（留空则保持当前管理地址）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                        <Grid>
+                          <TextBox x:Name="SshInitLanIp" Style="{StaticResource InputField}"
+                                   ToolTip="示例 192.168.8.1（留空则保持当前管理地址）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <TextBlock x:Name="SshInitLanIpHint" Text="示例 192.168.8.1（留空不修改）"
+                                     Style="{StaticResource SecondaryText}" FontSize="13"
+                                     Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                        </Grid>
                       </StackPanel>
                       <StackPanel Grid.Column="2">
                         <TextBlock Text="连通性状态" FontSize="13" Margin="0,0,0,4" />
@@ -714,10 +779,10 @@
                     </StackPanel>
                     <CheckBox x:Name="SshInitOpenClash" Content="预检 OpenClash 环境（fw4/dnsmasq-full/架构/空间，不自动下载第三方包）" Margin="0,0,0,12" />
                     <WrapPanel>
-                      <Button x:Name="SshAutoRunButton" Content="一键检测并自动执行" Style="{StaticResource Primary}" Margin="0,0,10,6"
+                      <Button x:Name="SshAutoRunButton" Content="一键检测并自动执行" Style="{StaticResource Primary}" VerticalAlignment="Center" Margin="0,0,10,6"
                               ToolTip="先检测连通性，再用 Base64 安全通道在终端中自动预检依赖/冲突并执行所选项（免手动粘贴）" />
-                      <Button x:Name="SshPreflightButton" Content="仅预检依赖与冲突" Margin="0,0,10,6" />
-                      <Button x:Name="SshCopyInitButton" Content="复制脚本" Margin="0,0,0,6" />
+                      <Button x:Name="SshPreflightButton" Content="仅预检依赖与冲突" VerticalAlignment="Center" Margin="0,0,10,6" />
+                      <Button x:Name="SshCopyInitButton" Content="复制脚本" VerticalAlignment="Center" Margin="0,0,0,6" />
                     </WrapPanel>
                     <TextBlock x:Name="SshInitFeedback" Style="{StaticResource SecondaryText}" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0" />
                   </StackPanel>
@@ -736,7 +801,7 @@
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
-              <RowDefinition Height="*" MinHeight="180" />
+              <RowDefinition Height="*" MinHeight="90" />
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Margin="0,0,0,10">
@@ -744,11 +809,48 @@
                 <Button x:Name="PluginProbeButton" DockPanel.Dock="Right" Content="终端探测环境" ToolTip="连接真实路由器，查看 apk/opkg、CPU 架构、系统版本、剩余空间、内存、年份与中文界面（不改动配置，与已勾选插件无关）" MinHeight="34" Padding="12,4" Margin="10,0,0,0" />
                 <TextBlock Text="在线插件" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
               </DockPanel>
-              <TextBlock x:Name="PluginSshSummary" Style="{StaticResource SecondaryText}" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,8"
-                         Text="复用「SSH 连接」页签的主机、端口与用户名。支持 apk/opkg 自动识别、国内镜像回退与中文包自动补装。" />
-              <TextBox x:Name="PluginSearchBox" Style="{StaticResource InputField}"
-                       ToolTip="搜索中文名、包名或别名（如 alist、adg、ddns、frp、smb）"
-                       CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+              <Border Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="8,6" Margin="0,7,0,8">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="1.5*" MinWidth="128" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="76" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="0.7*" MinWidth="64" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="SSH" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="2,0,7,0" />
+                  <TextBox x:Name="PluginSshHost" Grid.Column="1" Text="192.168.1.1" Style="{StaticResource InputField}" MinHeight="30" Padding="7,3" FontSize="13"
+                           ToolTip="目标路由器 IP 或域名（与「SSH 连接」页签实时同步，不写入磁盘）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                  <TextBlock Grid.Column="2" Text=":" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="4,0" />
+                  <TextBox x:Name="PluginSshPort" Grid.Column="3" Text="22" MaxLength="5" Style="{StaticResource InputField}" MinHeight="30" Padding="6,3" FontSize="13"
+                           ToolTip="SSH 端口（1–65535）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                  <TextBlock Grid.Column="4" Text="用户" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="8,0,5,0" />
+                  <TextBox x:Name="PluginSshUser" Grid.Column="5" Text="root" Style="{StaticResource InputField}" MinHeight="30" Padding="6,3" FontSize="13"
+                           ToolTip="SSH 用户名（通常为 root）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                  <Button x:Name="PluginFillGatewayButton" Grid.Column="6" Content="网关" Style="{StaticResource Quiet}" MinHeight="28" Padding="8,2" FontSize="12.5" Margin="6,0,2,0"
+                          ToolTip="填入当前活动网卡 IPv4 默认网关" />
+                  <Button x:Name="PluginInlineProbeButton" Grid.Column="7" Content="检测" Style="{StaticResource Quiet}" MinHeight="28" Padding="8,2" FontSize="12.5"
+                          ToolTip="快速检测当前 SSH 端口是否可达" />
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource SearchField}" CornerRadius="8" BorderThickness="1" Height="40">
+                <Grid Margin="10,0,8,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="22" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                  <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.6"
+                        VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"
+                        Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16" />
+                  <TextBox x:Name="PluginSearchBox" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Ink}"
+                           CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}"
+                           BorderThickness="0" Padding="0" FontSize="14" VerticalContentAlignment="Center"
+                           ToolTip="搜索中文名、包名或别名（如 alist、adg、ddns、frp、smb）" />
+                  <TextBlock x:Name="PluginSearchHint" Grid.Column="1" Text="搜索中文名、包名或别名（如 alist、adg、ddns、frp、smb）"
+                             Style="{StaticResource SecondaryText}" FontSize="13.5"
+                             VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </Border>
             </StackPanel>
 
             <Border Grid.Row="1" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="3" Margin="0,0,0,8">
@@ -844,22 +946,28 @@
               </ListBox>
             </Border>
 
-            <Border Grid.Row="3" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,10,0,0" MaxHeight="160">
+            <Border Grid.Row="3" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,10,0,0">
               <StackPanel>
                 <DockPanel LastChildFill="True" Margin="0,0,0,8">
                   <TextBlock DockPanel.Dock="Left" Text="自定义包名（空格分隔）：" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
-                  <TextBox x:Name="PluginCustomBox" Style="{StaticResource InputField}" MinHeight="32" Padding="8,4"
-                           ToolTip="可选：填写目录外的包名，多个用空格分隔（仅允许字母/数字/._+-）"
-                           CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                  <Grid>
+                    <TextBox x:Name="PluginCustomBox" Style="{StaticResource InputField}" MinHeight="32" Padding="8,4"
+                             ToolTip="可选：填写目录外的包名，多个用空格分隔（仅允许字母/数字/._+-）"
+                             CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                    <TextBlock x:Name="PluginCustomHint" Text="可选，如 htop curl iperf3（多个用空格分隔）"
+                               Style="{StaticResource SecondaryText}" FontSize="12.5"
+                               Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                  </Grid>
                 </DockPanel>
                 <WrapPanel>
-                  <Button x:Name="PluginInstallButton" Content="终端一键安装 (0)" Style="{StaticResource Primary}" MinWidth="154" Margin="0,0,8,4" />
-                  <Button x:Name="PluginPreflightButton" Content="仅预检冲突与空间" ToolTip="本地离线检查当前已勾选插件清单：汇总官方源/第三方源/内置/高危数量、互斥冲突与预估空间（不连接路由器）" Margin="0,0,8,4" />
-                  <Button x:Name="PluginCopyButton" Content="复制安装脚本" Margin="0,0,8,4" />
-                  <Button x:Name="PluginClearButton" Content="清空已选" Style="{StaticResource Quiet}" Margin="0,0,0,4" />
+                  <Button x:Name="PluginInstallButton" Content="终端一键安装 (0)" Style="{StaticResource Primary}" MinWidth="154" VerticalAlignment="Center" Margin="0,0,8,4" />
+                  <Button x:Name="PluginPreflightButton" Content="仅预检冲突与空间" ToolTip="本地离线检查当前已勾选插件清单：汇总官方源/第三方源/内置/高危数量、互斥冲突与预估空间（不连接路由器）" VerticalAlignment="Center" Margin="0,0,8,4" />
+                  <Button x:Name="PluginCopyButton" Content="复制安装脚本" VerticalAlignment="Center" Margin="0,0,8,4" />
+                  <Button x:Name="PluginClearButton" Content="清空已选" Style="{StaticResource Quiet}" VerticalAlignment="Center" Margin="0,0,0,4" />
                 </WrapPanel>
                 <TextBlock x:Name="PluginFeedback" Style="{StaticResource SecondaryText}" FontSize="12.5"
-                           TextTrimming="CharacterEllipsis" Margin="0,4,0,0" MaxHeight="36" TextWrapping="NoWrap" />
+                           TextTrimming="CharacterEllipsis" Margin="0,4,0,0" MaxHeight="36" TextWrapping="NoWrap"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
               </StackPanel>
             </Border>
           </Grid>
@@ -899,10 +1007,12 @@
                 <TextBlock x:Name="ModelDetails" Style="{StaticResource DetailText}" TextWrapping="Wrap" Margin="0,8,0,15" />
                 <StackPanel x:Name="BootPanel" Margin="0,0,0,14" Visibility="Collapsed">
                   <TextBlock Text="目标启动方式" Margin="0,0,0,7" />
-                  <StackPanel Orientation="Horizontal" Background="{DynamicResource Inset}" HorizontalAlignment="Left">
-                    <RadioButton x:Name="UefiOption" GroupName="BootMode" Content="UEFI" MinWidth="98" />
-                    <RadioButton x:Name="BiosOption" GroupName="BootMode" Content="传统 BIOS" MinWidth="98" />
-                  </StackPanel>
+                  <Border Background="{DynamicResource Inset}" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="UefiOption" GroupName="BootMode" Content="UEFI" MinWidth="98" />
+                      <RadioButton x:Name="BiosOption" GroupName="BootMode" Content="传统 BIOS" MinWidth="98" />
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
                 <Border Height="1" Background="{DynamicResource Stroke}" />
                 <TextBlock x:Name="ImageHeading" Text="启动镜像" FontSize="19" Margin="0,13,0,6" />
@@ -962,18 +1072,29 @@
                             Content="首次启动设置 · 内网地址与密码" AutomationProperties.Name="展开首次启动设置" />
                     <StackPanel x:Name="FirstBootFields" Margin="12,0,12,12" Visibility="Collapsed">
                       <TextBlock Text="内网管理地址" Margin="0,2,0,4" />
-                      <TextBox x:Name="FirstBootAddress" Style="{StaticResource InputField}" AutomationProperties.Name="内网管理地址及 CIDR 前缀"
-                               ToolTip="示例 192.168.8.1/24，只填地址时使用 /24" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                      <Grid>
+                        <TextBox x:Name="FirstBootAddress" Style="{StaticResource InputField}" AutomationProperties.Name="内网管理地址及 CIDR 前缀"
+                                 ToolTip="示例 192.168.8.1/24，只填地址时使用 /24" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                        <TextBlock x:Name="FirstBootAddressHint" Text="示例 192.168.8.1/24（留空使用固件默认）"
+                                   Style="{StaticResource SecondaryText}" FontSize="13"
+                                   Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                      </Grid>
                       <TextBlock Text="可选，格式如 192.168.8.1/24。" Style="{StaticResource DetailText}" Margin="0,4,0,9" />
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <StackPanel>
                           <TextBlock Text="后台密码" Margin="0,0,0,4" />
-                          <PasswordBox x:Name="FirstBootPassword" Style="{StaticResource InputField}" AutomationProperties.Name="新的后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <Grid>
+                            <PasswordBox x:Name="FirstBootPassword" Style="{StaticResource InputField}" AutomationProperties.Name="新的后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                            <TextBlock x:Name="FirstBootPasswordHint" Text="留空不修改密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                          </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                           <TextBlock Text="确认密码" Margin="0,0,0,4" />
-                          <PasswordBox x:Name="FirstBootConfirmation" Style="{StaticResource InputField}" AutomationProperties.Name="确认后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <Grid>
+                            <PasswordBox x:Name="FirstBootConfirmation" Style="{StaticResource InputField}" AutomationProperties.Name="确认后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                            <TextBlock x:Name="FirstBootConfirmationHint" Text="再次输入密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                          </Grid>
                         </StackPanel>
                       </Grid>
                       <StackPanel x:Name="FirstBootBroadband" Margin="0,12,0,0" Visibility="Collapsed">
@@ -983,13 +1104,19 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <StackPanel>
                               <TextBlock Text="宽带账号" Margin="0,0,0,4" />
-                              <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" AutomationProperties.Name="运营商宽带账号"
-                                       CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                              <Grid>
+                                <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" AutomationProperties.Name="运营商宽带账号"
+                                         CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                                <TextBlock x:Name="PppoeUserHint" Text="运营商宽带账号" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                              </Grid>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                               <TextBlock Text="拨号密码" Margin="0,0,0,4" />
-                              <PasswordBox x:Name="PppoePassword" Style="{StaticResource InputField}" AutomationProperties.Name="运营商拨号密码"
-                                           CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                              <Grid>
+                                <PasswordBox x:Name="PppoePassword" Style="{StaticResource InputField}" AutomationProperties.Name="运营商拨号密码"
+                                             CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                                <TextBlock x:Name="PppoePasswordHint" Text="运营商拨号密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                              </Grid>
                             </StackPanel>
                           </Grid>
                           <TextBlock Text="拨号凭据会写入介质。上级光猫已拨号时，请关闭此选项。"
@@ -1032,7 +1159,7 @@
                     </CheckBox>
                   </DockPanel>
                   <StackPanel x:Name="MediaProgressRow" Margin="0,8,0,0" Visibility="Collapsed">
-                    <ProgressBar x:Name="MediaProgress" Height="5" Maximum="100" Foreground="{DynamicResource Accent}"
+                    <ProgressBar x:Name="MediaProgress" Height="5" Maximum="100" Background="{DynamicResource Stroke}" BorderThickness="0" Foreground="{DynamicResource Accent}"
                                  AutomationProperties.Name="介质写入和校验进度" />
                     <TextBlock x:Name="MediaStatus" Margin="0,4,0,0" Style="{StaticResource SecondaryText}"
                                AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
@@ -1060,9 +1187,9 @@
                       <TextBlock x:Name="EjectStatus"
                                  Margin="0,5,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
                       <WrapPanel Margin="0,9,0,0">
-                        <Button x:Name="EjectMedia" Content="安全弹出" Style="{StaticResource Primary}" MinWidth="99" Margin="0,0,8,4" />
-                        <Button x:Name="RepeatWrite" Content="再写一份" Margin="0,0,8,4" />
-                        <Button x:Name="GotoSshFromComplete" Content="前往 SSH 安全初始化 →" Margin="0,0,0,4" Visibility="Collapsed" />
+                        <Button x:Name="EjectMedia" Content="安全弹出" Style="{StaticResource Primary}" MinWidth="99" VerticalAlignment="Center" Margin="0,0,8,4" />
+                        <Button x:Name="RepeatWrite" Content="再写一份" VerticalAlignment="Center" Margin="0,0,8,4" />
+                        <Button x:Name="GotoSshFromComplete" Content="前往 SSH 安全初始化 →" VerticalAlignment="Center" Margin="0,0,0,4" Visibility="Collapsed" />
                       </WrapPanel>
                     </StackPanel>
                   </Grid>
@@ -1070,6 +1197,83 @@
               </StackPanel>
             </Border>
           </Grid>
+
+          <Border x:Name="TerminalDrawer" Grid.Row="2" Visibility="Collapsed" Height="260"
+                  Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="14,6">
+                <DockPanel LastChildFill="True">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="TerminalCopyLogButton" Content="复制日志" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
+                    <Button x:Name="TerminalClearLogButton" Content="清空" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
+                    <Button x:Name="TerminalExpandButton" Content="加高" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
+                    <Button x:Name="TerminalStopButton" Content="停止" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" Visibility="Collapsed" />
+                    <Button x:Name="TerminalCloseButton" Content="收起" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="TerminalStatusDot" Width="8" Height="8" Fill="{DynamicResource Muted}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="TerminalTitle" Text="内置 SSH 终端（ConPTY）" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <RichTextBox x:Name="TerminalOutput" Grid.Row="1" IsReadOnly="True" IsDocumentEnabled="False"
+                           Background="{DynamicResource Inset}" Foreground="{DynamicResource Ink}"
+                           BorderThickness="0" Padding="12,8"
+                           FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
+                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                           TextOptions.TextFormattingMode="Ideal" FocusVisualStyle="{x:Null}">
+                <RichTextBox.Resources>
+                  <Style TargetType="Paragraph">
+                    <Setter Property="Margin" Value="0,1,0,1" />
+                    <Setter Property="LineHeight" Value="18" />
+                  </Style>
+                </RichTextBox.Resources>
+                <FlowDocument x:Name="TerminalDocument" PagePadding="0" />
+              </RichTextBox>
+              <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="10,7" CornerRadius="0,0,14,14">
+                <StackPanel>
+                  <DockPanel x:Name="TerminalHintRow" LastChildFill="True" Margin="0,0,0,6" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button x:Name="TerminalSendYesButton" Content="输入 yes" Style="{StaticResource Quiet}" MinHeight="24" Padding="8,1" FontSize="12" Margin="4,0,0,0" Visibility="Collapsed" />
+                    </StackPanel>
+                    <TextBlock x:Name="TerminalHintText" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </DockPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="Auto" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" Height="34" VerticalAlignment="Center">
+                      <TextBox x:Name="TerminalInputBox" Style="{StaticResource InputField}" Height="34" MinHeight="34" MaxHeight="34" Padding="8,0" FontSize="13"
+                               VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New"
+                               ToolTip="输入命令或回答，按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                      <PasswordBox x:Name="TerminalPasswordBox" Style="{StaticResource InputField}" Height="34" MinHeight="34" MaxHeight="34" Padding="8,0" FontSize="13"
+                                   VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New" Visibility="Collapsed"
+                                   ToolTip="输入 SSH 密码（不显示明文、不落盘），按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                      <TextBlock x:Name="TerminalInputHint" Text="输入命令或回答，按回车发送（如 yes）"
+                                 Style="{StaticResource SecondaryText}" FontFamily="{DynamicResource UiTypeface}" FontSize="12.5"
+                                 Margin="10,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <Button x:Name="TerminalMaskToggleButton" Grid.Column="1" Content="隐藏" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"
+                            ToolTip="隐藏输入内容（切换为密码掩码）" />
+                    <Button x:Name="TerminalCtrlCButton" Grid.Column="2" Content="Ctrl+C" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="4,0,0,0" VerticalAlignment="Center"
+                            ToolTip="向远端发送中断信号 (Ctrl+C)" />
+                    <Button x:Name="TerminalEnterButton" Grid.Column="3" Content="回车" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="4,0,0,0" VerticalAlignment="Center"
+                            ToolTip="向远端发送回车确认" />
+                    <Button x:Name="TerminalSendButton" Grid.Column="4" Content="发送" Style="{StaticResource Primary}" Height="34" MinHeight="34" MinWidth="64" Padding="12,0" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Border>
         </Grid>
       </Border>
     </Grid>

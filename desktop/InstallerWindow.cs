@@ -15,6 +15,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -69,11 +70,6 @@ namespace RouterFirmwareInstaller
         private readonly Button write;
         private readonly ComboBox media;
         private readonly Border dropZone;
-        private Brush accent;
-        private Brush muted;
-        private Brush ink;
-        private Brush error;
-        private Brush success;
         private CancellationTokenSource request;
         private string readyImage;
         private bool writing;
@@ -94,6 +90,22 @@ namespace RouterFirmwareInstaller
         private readonly ObservableCollection<PluginRow> pluginCurrentRows = new ObservableCollection<PluginRow>();
         private string pluginLastPreflightKey = null;
         private PluginBatchCheckResult pluginLastPreflightResult = null;
+        private bool syncingSshFields;
+        private ConPtySession terminalSession;
+        private AnsiStreamParser terminalParser;
+        private readonly System.Text.StringBuilder terminalLineProbe = new System.Text.StringBuilder();
+        private Paragraph terminalCurrentParagraph;
+        private bool terminalPasswordMode;
+        private bool terminalExpanded;
+        private int terminalLineCount;
+        private const int TerminalMaxLines = 1200;
+        private readonly Queue<string> terminalPendingChunks = new Queue<string>();
+        private readonly object terminalQueueLock = new object();
+        private int terminalFlushScheduled;
+        private bool terminalHostKeyPromptShown;
+        private bool terminalHostChangedShown;
+        private bool terminalOpenBeforeFlash;
+        private bool wasFlashMode = true;
 
         public Window Window { get; private set; }
 
@@ -110,11 +122,6 @@ namespace RouterFirmwareInstaller
                 Get<System.Windows.Controls.Image>("BrandMark").Source = mark;
                 Window.Icon = mark;
             }
-            accent = (Brush)Window.FindResource("Accent");
-            muted = (Brush)Window.FindResource("Muted");
-            ink = (Brush)Window.FindResource("Ink");
-            error = (Brush)Window.FindResource("Error");
-            success = (Brush)Window.FindResource("Success");
             search = Get<TextBox>("SearchBox");
             devices = Get<ListBox>("DeviceList");
             images = Get<ListBox>("ImageList");
@@ -130,8 +137,8 @@ namespace RouterFirmwareInstaller
             media = Get<ComboBox>("MediaList");
             dropZone = Get<Border>("PreparePanel");
 
-            BindEvents();
             ApplyTheme(LoadSavedTheme());
+            BindEvents();
             Label("CatalogStamp").Text = "目录快照  " + catalog.generated.Substring(0, 10);
             RefreshDevices(false);
         }
@@ -174,11 +181,15 @@ namespace RouterFirmwareInstaller
             };
             Window.Closing += (sender, args) =>
             {
-                if (!Busy) return;
-                args.Cancel = true;
-                if (request != null) request.Cancel();
-                SetStatus(request != null ? "正在取消镜像准备。" :
-                    ejecting ? "正在请求 Windows 安全弹出。" : "请等待介质写入和校验结束。", muted);
+                if (Busy)
+                {
+                    args.Cancel = true;
+                    if (request != null) request.Cancel();
+                    SetStatus(request != null ? "正在取消镜像准备。" :
+                        ejecting ? "正在请求 Windows 安全弹出。" : "请等待介质写入和校验结束。", "Muted");
+                    return;
+                }
+                StopTerminalSession(true);
             };
             foreach (var tab in sourceTabs) tab.Checked += (sender, args) => RefreshDevices(false);
             search.TextChanged += (sender, args) => RefreshDevices(true);
@@ -210,7 +221,7 @@ namespace RouterFirmwareInstaller
                 if (Busy || !writeComplete) return;
                 ResetCompletion();
                 media.ItemsSource = null;
-                SetStatus("请选择要写入的介质。", muted);
+                SetStatus("请选择要写入的介质。", "Muted");
                 await RefreshMediaAsync();
             };
             Get<Button>("GuideButton").Click += (sender, args) => OpenGuide();
@@ -223,7 +234,20 @@ namespace RouterFirmwareInstaller
             InitPluginsPane();
             Get<Button>("SshConnectButton").Click += (sender, args) => LaunchSsh();
             Get<Button>("SshCopyButton").Click += (sender, args) => CopySshCommand();
-            Get<TextBox>("SshHost").TextChanged += (sender, args) => { if (!updating) sshHostEdited = true; };
+            Get<Button>("SshFillGatewayButton").Click += (sender, args) => FillGatewayIntoSsh("SshFeedback");
+            Get<Button>("PluginFillGatewayButton").Click += (sender, args) => FillGatewayIntoSsh("PluginFeedback");
+            Get<Button>("PluginInlineProbeButton").Click += async (sender, args) => await ProbeInlineSshAsync();
+            WireSshFieldSync("SshHost", "PluginSshHost", true);
+            WireSshFieldSync("SshPort", "PluginSshPort", false);
+            WireSshFieldSync("SshUser", "PluginSshUser", false);
+            WireTextHint("SshInitLanIp", "SshInitLanIpHint");
+            WireTextHint("PluginCustomBox", "PluginCustomHint");
+            WireTextHint("FirstBootAddress", "FirstBootAddressHint");
+            WireTextHint("PppoeUser", "PppoeUserHint");
+            WirePasswordHint("FirstBootPassword", "FirstBootPasswordHint");
+            WirePasswordHint("FirstBootConfirmation", "FirstBootConfirmationHint");
+            WirePasswordHint("PppoePassword", "PppoePasswordHint");
+            InitTerminalDrawer();
             Get<Button>("WinMinButton").Click += (sender, args) => Window.WindowState = WindowState.Minimized;
             Get<Button>("WinMaxButton").Click += (sender, args) => Window.WindowState = Window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             Get<Button>("WinCloseButton").Click += (sender, args) => Window.Close();
@@ -443,7 +467,7 @@ namespace RouterFirmwareInstaller
                 FirstBootImage.SupportsPppoe(Image) ? "首次启动设置 · 内网与宽带拨号" : "首次启动设置 · 内网地址与密码";
             System.Windows.Automation.AutomationProperties.SetName(toggle, toggle.Content.ToString());
             var feedback = Label("FirstBootFeedback");
-            feedback.Foreground = valid ? (settings == null ? muted : success) : error;
+            feedback.SetResourceReference(TextBlock.ForegroundProperty, valid ? (settings == null ? "Muted" : "Success") : "Error");
             feedback.Text = !valid ? problem : settings == null ? "留空的项目使用固件默认值。密码在本机转成带盐哈希。" :
                 FirstBootSummary(settings);
             return valid;
@@ -471,7 +495,7 @@ namespace RouterFirmwareInstaller
             Show("PreparePanel", Image != null);
             Show("PrepareProgressRow", false);
             SetProgress(0, false);
-            SetStatus(Device == null ? "选择设备开始制作。" : Image == null ? "选择适用的启动镜像。" : "可以下载镜像，也可以校验本地文件。", muted);
+            SetStatus(Device == null ? "选择设备开始制作。" : Image == null ? "选择适用的启动镜像。" : "可以下载镜像，也可以校验本地文件。", "Muted");
             UpdateActions();
         }
 
@@ -516,9 +540,9 @@ namespace RouterFirmwareInstaller
             Label("WriteHint").Text = !validated ? "镜像通过 SHA-256 后可写入。" : !presetValid ? "请修正首次启动设置。" :
                 detectingMedia ? "正在检测 U 盘和 TF 卡…" : mediaProblem ??
                 (media.HasItems ? "请选择目标 U 盘或 TF 卡，或点「导出映像文件…」保存用于内置硬盘/虚拟机。" : "未发现可写的 U 盘或 TF 卡（插入后点刷新，或直接点「导出映像文件…」保存用于内置硬盘/闪存）。");
-            Label("TargetStage").Foreground = Device == null ? accent : ink;
-            Label("ImageStage").Foreground = Device == null ? muted : validated ? ink : accent;
-            Label("MediaStage").Foreground = writeComplete ? success : validated ? accent : muted;
+            Label("TargetStage").SetResourceReference(TextBlock.ForegroundProperty, Device == null ? "Accent" : "Ink");
+            Label("ImageStage").SetResourceReference(TextBlock.ForegroundProperty, Device == null ? "Muted" : validated ? "Ink" : "Accent");
+            Label("MediaStage").SetResourceReference(TextBlock.ForegroundProperty, writeComplete ? "Success" : validated ? "Accent" : "Muted");
             SetDropHighlight(false);
         }
 
@@ -535,11 +559,11 @@ namespace RouterFirmwareInstaller
         {
             bool validated = readyImage != null;
             bool hasUpstreamSha = Image != null && !String.IsNullOrEmpty(Image.sha256);
-            dropZone.BorderBrush = active ? accent : validated ? (hasUpstreamSha ? success : accent) : (Brush)Window.FindResource("ControlStroke");
-            dropZone.Background = (Brush)Window.FindResource(active ? "Hover" : validated ? (hasUpstreamSha ? "ReadySurface" : "Inset") : "Inset");
+            dropZone.SetResourceReference(Border.BorderBrushProperty, active ? "Accent" : validated ? (hasUpstreamSha ? "Success" : "Accent") : "ControlStroke");
+            dropZone.SetResourceReference(Border.BackgroundProperty, active ? "Hover" : validated ? (hasUpstreamSha ? "ReadySurface" : "Inset") : "Inset");
             Label("DropTitle").Text = active ? "松开后校验此镜像" : validated ? (hasUpstreamSha ? "SHA-256 校验通过" : "已就绪（未提供上游 SHA-256）") : "已有镜像？拖到这里";
-            Label("DropTitle").Foreground = active ? accent : validated ? (hasUpstreamSha ? success : muted) : ink;
-            Get<Rectangle>("ProgressFill").Fill = validated ? (hasUpstreamSha ? success : accent) : accent;
+            Label("DropTitle").SetResourceReference(TextBlock.ForegroundProperty, active ? "Accent" : validated ? (hasUpstreamSha ? "Success" : "Muted") : "Ink");
+            Get<Rectangle>("ProgressFill").SetResourceReference(Shape.FillProperty, validated ? (hasUpstreamSha ? "Success" : "Accent") : "Accent");
         }
 
         private void HighlightDrop(object sender, DragEventArgs args)
@@ -556,17 +580,17 @@ namespace RouterFirmwareInstaller
             SetDropHighlight(false);
             if (Busy || Image == null) return;
             string path = GetDroppedFile(args);
-            if (path == null) { SetStatus("请选择一个 .img 或 .img.gz 文件。", error); return; }
+            if (path == null) { SetStatus("请选择一个 .img 或 .img.gz 文件。", "Error"); return; }
             await PrepareAsync(path);
         }
 
-        private void SetStatus(string message, Brush brush)
+        private void SetStatus(string message, string brushKey)
         {
             var status = Label("StatusText");
             status.Text = message;
             status.ToolTip = message;
-            status.Foreground = brush;
-            Get<Ellipse>("StatusDot").Fill = brush;
+            status.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+            Get<Ellipse>("StatusDot").SetResourceReference(Shape.FillProperty, brushKey);
             var peer = UIElementAutomationPeer.FromElement(status);
             if (peer != null) peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
@@ -595,23 +619,23 @@ namespace RouterFirmwareInstaller
             request = new CancellationTokenSource();
             var current = request;
             Show("PrepareProgressRow", true);
-            SetStatus(path == null ? "正在从官方目录下载并校验镜像…" : "正在校验本地镜像…", muted);
+            SetStatus(path == null ? "正在从官方目录下载并校验镜像…" : "正在校验本地镜像…", "Muted");
             UpdateActions();
             try
             {
                 readyImage = await files.PrepareAsync(Source, Device, Image, path,
                     new Progress<int>(value => { if (request == current) SetProgress(value, true); }), current.Token);
                 SetProgress(100, true);
-                SetStatus("SHA-256 校验通过。核对硬件后即可制作启动介质。", success);
+                SetStatus("SHA-256 校验通过。核对硬件后即可制作启动介质。", "Success");
             }
             catch (OperationCanceledException)
             {
-                SetStatus(current.IsCancellationRequested ? "已取消镜像准备。" : "下载超时，请重试。", muted);
+                SetStatus(current.IsCancellationRequested ? "已取消镜像准备。" : "下载超时，请重试。", "Muted");
                 Show("PrepareProgressRow", false);
             }
             catch (Exception failure)
             {
-                SetStatus(failure.Message, error);
+                SetStatus(failure.Message, "Error");
                 Show("PrepareProgressRow", false);
             }
             finally { current.Dispose(); request = null; UpdateActions(); }
@@ -642,7 +666,7 @@ namespace RouterFirmwareInstaller
                 {
                     media.ItemsSource = null;
                     mediaProblem = "无法读取磁盘列表。请点刷新重试。";
-                    SetStatus(failure.Message, error);
+                    SetStatus(failure.Message, "Error");
                 }
             }
             finally
@@ -653,16 +677,16 @@ namespace RouterFirmwareInstaller
             if (readyImage != null && readyImage != imagePath) await RefreshMediaAsync();
         }
 
-        private void SetMediaProgress(string message, Brush color, int percentage, bool indeterminate)
+        private void SetMediaProgress(string message, string colorKey, int percentage, bool indeterminate)
         {
             Show("MediaProgressRow", true);
             var bar = Get<ProgressBar>("MediaProgress");
             bar.IsIndeterminate = indeterminate;
             bar.Value = percentage;
-            bar.Foreground = color;
+            bar.SetResourceReference(Control.ForegroundProperty, colorKey);
             Label("MediaStatus").Text = message;
-            Label("MediaStatus").Foreground = color;
-            SetStatus(message, color);
+            Label("MediaStatus").SetResourceReference(TextBlock.ForegroundProperty, colorKey);
+            SetStatus(message, colorKey);
         }
 
         private void ShowWriteComplete(MediaDisk disk, FirstBootSettings settings)
@@ -684,15 +708,15 @@ namespace RouterFirmwareInstaller
             Show("GotoSshFromComplete", !FirstBootImage.Supports(Image));
             Show("MediaProgressRow", false);
             UpdateActions();
-            SetStatus("写入完成，已通过读回校验。", success);
+            SetStatus("写入完成，已通过读回校验。", "Success");
         }
 
-        private void SetEjectStatus(string message, Brush color)
+        private void SetEjectStatus(string message, string colorKey)
         {
             Show("EjectStatus", true);
             Label("EjectStatus").Text = message;
-            Label("EjectStatus").Foreground = color;
-            SetStatus(message, color);
+            Label("EjectStatus").SetResourceReference(TextBlock.ForegroundProperty, colorKey);
+            SetStatus(message, colorKey);
         }
 
         private async Task EjectCompletedAsync()
@@ -701,14 +725,14 @@ namespace RouterFirmwareInstaller
             var disk = completedDisk;
             ejecting = true;
             UpdateActions();
-            SetEjectStatus("正在请求 Windows 安全弹出…", muted);
+            SetEjectStatus("正在请求 Windows 安全弹出…", "Muted");
             try
             {
                 await Task.Run(() => MediaEject.Eject(disk));
                 ejected = true;
-                SetEjectStatus("已安全弹出，可以拔出介质。", success);
+                SetEjectStatus("已安全弹出，可以拔出介质。", "Success");
             }
-            catch (Exception failure) { SetEjectStatus(failure.Message, error); }
+            catch (Exception failure) { SetEjectStatus(failure.Message, "Error"); }
             finally { ejecting = false; UpdateActions(); }
         }
 
@@ -731,7 +755,7 @@ namespace RouterFirmwareInstaller
             bool rescan = false;
             try
             {
-                SetMediaProgress("正在准备写入镜像…", accent, 0, true);
+                SetMediaProgress("正在准备写入镜像…", "Accent", 0, true);
                 StagedImage staged;
                 request = new CancellationTokenSource();
                 UpdateActions();
@@ -749,13 +773,13 @@ namespace RouterFirmwareInstaller
                 using (staged)
                 {
                     RawMedia.CheckLength(new FileInfo(staged.Path).Length, disk.Size);
-                    SetMediaProgress("等待 Windows 管理员授权…", accent, 0, true);
+                    SetMediaProgress("等待 Windows 管理员授权…", "Accent", 0, true);
                     await MediaWorker.StartAsync(staged.Path, staged.Digest, disk, new Progress<MediaReport>(status =>
                     {
                         if (status.Phase == "rescan") { rescan = true; return; }
-                        if (status.Phase == "check") SetMediaProgress("正在核对目标介质和镜像…", accent, 0, true);
-                        if (status.Phase == "write") SetMediaProgress("正在写入磁盘 " + disk.Number + "  ·  " + status.Percent + "%", accent, status.Percent, false);
-                        if (status.Phase == "verify") SetMediaProgress("正在读回校验  ·  " + status.Percent + "%", accent, status.Percent, false);
+                        if (status.Phase == "check") SetMediaProgress("正在核对目标介质和镜像…", "Accent", 0, true);
+                        if (status.Phase == "write") SetMediaProgress("正在写入磁盘 " + disk.Number + "  ·  " + status.Percent + "%", "Accent", status.Percent, false);
+                        if (status.Phase == "verify") SetMediaProgress("正在读回校验  ·  " + status.Percent + "%", "Accent", status.Percent, false);
                     }));
                 }
                 ShowWriteComplete(disk, settings);
@@ -763,16 +787,16 @@ namespace RouterFirmwareInstaller
                 try { completedDisk = await Task.Run(() => MediaDisk.List().SingleOrDefault(disk.SameDevice)); }
                 catch (Exception) { completedDisk = null; }
                 if (completedDisk == null)
-                    SetEjectStatus("无法重新识别该介质。可在 Windows 任务栏查看安全删除选项。", muted);
+                    SetEjectStatus("无法重新识别该介质。可在 Windows 任务栏查看安全删除选项。", "Muted");
                 else if (rescan)
-                    SetEjectStatus("Windows 未能刷新盘符。可先安全弹出介质。", muted);
+                    SetEjectStatus("Windows 未能刷新盘符。可先安全弹出介质。", "Muted");
             }
-            catch (OperationCanceledException) { SetMediaProgress("已取消准备镜像。", muted, 0, false); }
+            catch (OperationCanceledException) { SetMediaProgress("已取消准备镜像。", "Muted", 0, false); }
             catch (Win32Exception failure)
             {
-                SetMediaProgress(failure.NativeErrorCode == 1223 ? "已取消管理员授权。重新勾选确认即可重试。" : failure.Message, error, 0, false);
+                SetMediaProgress(failure.NativeErrorCode == 1223 ? "已取消管理员授权。重新勾选确认即可重试。" : failure.Message, "Error", 0, false);
             }
-            catch (Exception failure) { SetMediaProgress(failure.Message, error, 0, false); }
+            catch (Exception failure) { SetMediaProgress(failure.Message, "Error", 0, false); }
             finally { confirmed.IsChecked = false; writing = false; UpdateActions(); }
         }
 
@@ -780,16 +804,18 @@ namespace RouterFirmwareInstaller
         {
             if (Device == null) return;
             try { Process.Start(new ProcessStartInfo(Device.Guide(Boot, Source)) { UseShellExecute = true }); }
-            catch (Win32Exception failure) { SetStatus(failure.Message, error); }
+            catch (Win32Exception failure) { SetStatus(failure.Message, "Error"); }
         }
 
         private Window Dialog(string title, double width)
         {
             var dialog = new Window { Title = title, Owner = Window, Width = width, SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
-                Background = (Brush)Window.FindResource("Panel"), Foreground = ink, FontFamily = Window.FontFamily, FontSize = Window.FontSize,
+                FontFamily = Window.FontFamily, FontSize = Window.FontSize,
                 Language = Window.Language, UseLayoutRounding = true, SnapsToDevicePixels = true };
             dialog.Resources.MergedDictionaries.Add(Window.Resources);
+            dialog.SetResourceReference(Control.BackgroundProperty, "Panel");
+            dialog.SetResourceReference(Control.ForegroundProperty, "Ink");
             TextOptions.SetTextFormattingMode(dialog, TextOptions.GetTextFormattingMode(Window));
             TextOptions.SetTextRenderingMode(dialog, TextOptions.GetTextRenderingMode(Window));
             TextOptions.SetTextHintingMode(dialog, TextOptions.GetTextHintingMode(Window));
@@ -800,33 +826,32 @@ namespace RouterFirmwareInstaller
         private void ShowAbout()
         {
             var dialog = Dialog("关于路舟", 460);
-            dialog.Background = (Brush)Window.Resources["Panel"];
-            dialog.Foreground = (Brush)Window.Resources["Ink"];
             var content = new StackPanel { Margin = new Thickness(22) };
-            content.Children.Add(new TextBlock {
+            var info = new TextBlock {
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = (Brush)Window.Resources["Ink"],
                 FontSize = 15,
                 LineHeight = 23,
                 Text = "路舟（基于开源 v0.5.7 增强 · 复刻 v0.9.7 主题界面）\n内部版本 " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) +
                     "\n\nOpenWrt / iStoreOS / ImmortalWrt / FanchmWrt\n使用 Windows 原生接口写入启动镜像并校验。"
-            });
+            };
+            info.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            content.Children.Add(info);
             using (var reader = new StreamReader(OpenResource("UiFontLicense")))
             {
                 var box = new TextBox {
                     Text = reader.ReadToEnd(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 200, FontSize = 13,
                     Padding = new Thickness(10, 8, 10, 8),
-                    Background = (Brush)Window.Resources["Inset"],
-                    Foreground = (Brush)Window.Resources["Ink"],
-                    BorderBrush = (Brush)Window.Resources["Stroke"],
                     BorderThickness = new Thickness(1)
                 };
+                box.SetResourceReference(Control.BackgroundProperty, "Inset");
+                box.SetResourceReference(Control.ForegroundProperty, "Ink");
+                box.SetResourceReference(Control.BorderBrushProperty, "Stroke");
                 var expander = new Expander {
                     Header = "字体许可", Margin = new Thickness(0, 14, 0, 0),
-                    Foreground = (Brush)Window.Resources["Ink"],
                     Content = box
                 };
+                expander.SetResourceReference(Control.ForegroundProperty, "Ink");
                 content.Children.Add(expander);
             }
             dialog.Content = content;
@@ -856,6 +881,7 @@ namespace RouterFirmwareInstaller
                 }
             }
             catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             return "midnight";
         }
 
@@ -867,7 +893,9 @@ namespace RouterFirmwareInstaller
         private void ApplyTheme(string id)
         {
             currentTheme = id;
-            try { File.WriteAllText(ThemeConfigPath, id); } catch (IOException) { }
+            try { File.WriteAllText(ThemeConfigPath, id); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             bool dark = IsDarkTheme(id);
             string canvas, panel, inset, inkHex, mutedHex, stroke, controlStroke;
             string acc, accHover, accPress, onAcc, hover, hoverStroke, pressed, sel, selStroke, dis, readyBg, err, ok;
@@ -925,17 +953,6 @@ namespace RouterFirmwareInstaller
             var ws = new LinearGradientBrush(ColorFromHex(panel), ColorFromHex(canvas), new Point(0, 0), new Point(1, 1));
             ws.Freeze();
             Window.Resources["Workspace"] = ws;
-            accent = (Brush)Window.Resources["Accent"];
-            muted = (Brush)Window.Resources["Muted"];
-            ink = (Brush)Window.Resources["Ink"];
-            error = (Brush)Window.Resources["Error"];
-            success = (Brush)Window.Resources["Success"];
-            if (devices != null && devices.ItemsSource != null)
-            {
-                UpdateActions();
-                Label("StatusText").Foreground = muted;
-                Get<Ellipse>("StatusDot").Fill = muted;
-            }
 
             var handle = new WindowInteropHelper(Window).Handle;
             if (handle != IntPtr.Zero)
@@ -1072,7 +1089,26 @@ namespace RouterFirmwareInstaller
             Show("PluginsPane", plugins);
             Show("Welcome", flash && Device == null);
             Show("SelectionPane", flash && Device != null);
-            if (plugins) RefreshPluginSshSummary();
+            Show("TerminalToggleButton", !flash);
+            var drawer = (Border)Window.FindName("TerminalDrawer");
+            if (drawer != null)
+            {
+                if (flash && !wasFlashMode)
+                {
+                    terminalOpenBeforeFlash = (drawer.Visibility == Visibility.Visible);
+                    drawer.Visibility = Visibility.Collapsed;
+                }
+                else if (!flash && wasFlashMode)
+                {
+                    bool hasRunning = terminalSession != null && terminalSession.IsRunning;
+                    if (terminalOpenBeforeFlash || hasRunning)
+                    {
+                        drawer.Visibility = Visibility.Visible;
+                    }
+                }
+            }
+            wasFlashMode = flash;
+            if (plugins) SyncSshFieldsFromMain();
         }
 
         private void SyncSshHostDefault()
@@ -1085,8 +1121,814 @@ namespace RouterFirmwareInstaller
             {
                 bool prev = updating;
                 updating = true;
-                try { hostBox.Text = expected; }
+                try { SetSshTargetValues(expected, null, null, false); }
                 finally { updating = prev; }
+            }
+        }
+
+        private void WireSshFieldSync(string mainName, string pluginName, bool markHostEdited)
+        {
+            var mainBox = (TextBox)Window.FindName(mainName);
+            var pluginBox = (TextBox)Window.FindName(pluginName);
+            if (mainBox != null)
+            {
+                mainBox.TextChanged += (sender, args) =>
+                {
+                    if (!updating && markHostEdited) sshHostEdited = true;
+                    if (syncingSshFields || pluginBox == null) return;
+                    syncingSshFields = true;
+                    try { if (pluginBox.Text != mainBox.Text) pluginBox.Text = mainBox.Text; }
+                    finally { syncingSshFields = false; }
+                };
+            }
+            if (pluginBox != null)
+            {
+                pluginBox.TextChanged += (sender, args) =>
+                {
+                    if (!updating && markHostEdited) sshHostEdited = true;
+                    if (syncingSshFields || mainBox == null) return;
+                    syncingSshFields = true;
+                    try { if (mainBox.Text != pluginBox.Text) mainBox.Text = pluginBox.Text; }
+                    finally { syncingSshFields = false; }
+                };
+            }
+        }
+
+        private void SyncSshFieldsFromMain()
+        {
+            var mainHost = (TextBox)Window.FindName("SshHost");
+            var mainPort = (TextBox)Window.FindName("SshPort");
+            var mainUser = (TextBox)Window.FindName("SshUser");
+            SetSshTargetValues(
+                mainHost != null ? mainHost.Text : null,
+                mainPort != null ? mainPort.Text : null,
+                mainUser != null ? mainUser.Text : null,
+                false);
+        }
+
+        private void SetSshTargetValues(string host, string port, string user, bool markEdited)
+        {
+            syncingSshFields = true;
+            try
+            {
+                if (host != null)
+                {
+                    var a = (TextBox)Window.FindName("SshHost");
+                    var b = (TextBox)Window.FindName("PluginSshHost");
+                    if (a != null && a.Text != host) a.Text = host;
+                    if (b != null && b.Text != host) b.Text = host;
+                    if (markEdited) sshHostEdited = true;
+                }
+                if (port != null)
+                {
+                    var a = (TextBox)Window.FindName("SshPort");
+                    var b = (TextBox)Window.FindName("PluginSshPort");
+                    if (a != null && a.Text != port) a.Text = port;
+                    if (b != null && b.Text != port) b.Text = port;
+                }
+                if (user != null)
+                {
+                    var a = (TextBox)Window.FindName("SshUser");
+                    var b = (TextBox)Window.FindName("PluginSshUser");
+                    if (a != null && a.Text != user) a.Text = user;
+                    if (b != null && b.Text != user) b.Text = user;
+                }
+            }
+            finally { syncingSshFields = false; }
+        }
+
+        private void FillGatewayIntoSsh(string feedbackTarget)
+        {
+            string gw = NetworkGatewayHelper.GetPrimaryIpv4Gateway();
+            if (string.IsNullOrEmpty(gw))
+            {
+                SetFeedback(feedbackTarget, "未检测到活动网卡的 IPv4 默认网关，请手动填写路由器 IP。", "Muted");
+                return;
+            }
+            SetSshTargetValues(gw, null, null, true);
+            SetFeedback(feedbackTarget, "[OK] 已填入当前活动网卡默认网关：" + gw, "Success");
+        }
+
+        private void WireTextHint(string boxName, string hintName)
+        {
+            var box = (TextBox)Window.FindName(boxName);
+            var hint = (TextBlock)Window.FindName(hintName);
+            if (box == null || hint == null) return;
+            hint.Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed;
+            box.TextChanged += (sender, args) =>
+            {
+                hint.Visibility = string.IsNullOrEmpty(box.Text) ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
+
+        private void WirePasswordHint(string boxName, string hintName)
+        {
+            var box = (PasswordBox)Window.FindName(boxName);
+            var hint = (TextBlock)Window.FindName(hintName);
+            if (box == null || hint == null) return;
+            hint.Visibility = string.IsNullOrEmpty(box.Password) ? Visibility.Visible : Visibility.Collapsed;
+            box.PasswordChanged += (sender, args) =>
+            {
+                hint.Visibility = string.IsNullOrEmpty(box.Password) ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
+
+        private void EchoTerminalIfOpen(string targetLabel, string message, string brushKey)
+        {
+            var drawer = (Border)Window.FindName("TerminalDrawer");
+            if (drawer == null || drawer.Visibility != Visibility.Visible) return;
+            string display = string.IsNullOrEmpty(targetLabel) ? message : ("[" + targetLabel + "] " + message);
+            Label("TerminalHintText").Text = display;
+            Show("TerminalSendYesButton", false);
+            Show("TerminalHintRow", true);
+            bool hasRunning = terminalSession != null && terminalSession.IsRunning;
+            if (!hasRunning)
+            {
+                AppendTerminalSystemLine(display, brushKey);
+                if (brushKey == "Error")
+                {
+                    Get<Ellipse>("TerminalStatusDot").SetResourceReference(Shape.FillProperty, "Error");
+                }
+            }
+        }
+
+        private async Task ProbeInlineSshAsync()
+        {
+            string host = Get<TextBox>("SshHost").Text.Trim();
+            string portText = Get<TextBox>("SshPort").Text.Trim();
+            int port;
+            if (!IsSafeSshHost(host))
+            {
+                string msg = "主机格式无效：请填写有效的 IPv4 地址（如 192.168.1.1）、IPv6 或域名（如 router.lan）。";
+                SetFeedback("PluginFeedback", msg, "Error");
+                EchoTerminalIfOpen("已拦截 · " + (string.IsNullOrEmpty(host) ? "空地址" : host), msg, "Error");
+                return;
+            }
+            if (!Int32.TryParse(portText, out port) || port < 1 || port > 65535)
+            {
+                string msg = "端口需在 1–65535 之间。";
+                SetFeedback("PluginFeedback", msg, "Error");
+                EchoTerminalIfOpen("已拦截 · 端口 " + portText, msg, "Error");
+                return;
+            }
+            SetFeedback("PluginFeedback", "正在检测 " + host + ":" + port + " 连通性…", "Muted");
+            bool ok = await CheckTcpReachableAsync(host, port);
+            if (ok)
+            {
+                string msg = "[OK] " + host + ":" + port + " 端口可达，可以直接探测或安装插件。";
+                SetFeedback("PluginFeedback", msg, "Success");
+                EchoTerminalIfOpen("", msg, "Success");
+            }
+            else
+            {
+                string msg = "[不可达] 无法连接 " + host + ":" + port + "，可直接修改上方 SSH 地址或点击「网关」。";
+                SetFeedback("PluginFeedback", msg, "Error");
+                EchoTerminalIfOpen("", msg, "Error");
+            }
+        }
+
+        private bool ShowSshUnreachableRetryDialog(string failedHost, int failedPort, string currentUser, string actionLabel)
+        {
+            var dlg = new Window
+            {
+                Owner = Window,
+                Title = "目标不可达 — 修改 SSH 地址",
+                Width = 480,
+                SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Resources = Window.Resources
+            };
+
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(20, 18, 20, 16),
+                Margin = new Thickness(12)
+            };
+            card.SetResourceReference(Border.BackgroundProperty, "Panel");
+            card.SetResourceReference(Border.BorderBrushProperty, "Error");
+
+            var root = new StackPanel();
+            var titleBlock = new TextBlock
+            {
+                Text = "无法连接 " + failedHost + ":" + failedPort,
+                FontSize = 16.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            titleBlock.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+            root.Children.Add(titleBlock);
+
+            var desc = new TextBlock
+            {
+                Text = "请确认路由器地址、端口和用户名，修改后可直接重试「" + actionLabel + "」，不会丢失当前已选内容。",
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 19,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            desc.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            root.Children.Add(desc);
+
+            var form = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.2, GridUnitType.Star) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.85, GridUnitType.Star) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+
+            var hostCol = new StackPanel();
+            var hostLbl = new TextBlock { Text = "主机 IP / 域名", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) };
+            hostLbl.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            var hostBox = new TextBox { Text = failedHost, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4), FontSize = 13 };
+            hostBox.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
+            hostBox.SetResourceReference(TextBoxBase.CaretBrushProperty, "Accent");
+            hostBox.SetResourceReference(TextBoxBase.SelectionBrushProperty, "HoverStroke");
+            hostCol.Children.Add(hostLbl);
+            hostCol.Children.Add(hostBox);
+            Grid.SetColumn(hostCol, 0);
+            form.Children.Add(hostCol);
+
+            var portCol = new StackPanel();
+            var portLbl = new TextBlock { Text = "端口", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) };
+            portLbl.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            var portBox = new TextBox { Text = failedPort.ToString(), MinHeight = 32, Padding = new Thickness(8, 4, 8, 4), FontSize = 13 };
+            portBox.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
+            portBox.SetResourceReference(TextBoxBase.CaretBrushProperty, "Accent");
+            portBox.SetResourceReference(TextBoxBase.SelectionBrushProperty, "HoverStroke");
+            portCol.Children.Add(portLbl);
+            portCol.Children.Add(portBox);
+            Grid.SetColumn(portCol, 2);
+            form.Children.Add(portCol);
+
+            var userCol = new StackPanel();
+            var userLbl = new TextBlock { Text = "用户名", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) };
+            userLbl.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            var userBox = new TextBox { Text = currentUser, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4), FontSize = 13 };
+            userBox.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
+            userBox.SetResourceReference(TextBoxBase.CaretBrushProperty, "Accent");
+            userBox.SetResourceReference(TextBoxBase.SelectionBrushProperty, "HoverStroke");
+            userCol.Children.Add(userLbl);
+            userCol.Children.Add(userBox);
+            Grid.SetColumn(userCol, 4);
+            form.Children.Add(userCol);
+
+            root.Children.Add(form);
+
+            var quickRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var quickLbl = new TextBlock { Text = "快捷填入：", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4) };
+            quickLbl.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            quickRow.Children.Add(quickLbl);
+            string[] presets = { "192.168.1.1", "192.168.100.1", "192.168.8.1" };
+            for (int i = 0; i < presets.Length; i++)
+            {
+                string addr = presets[i];
+                var chip = new Button { Content = addr, MinHeight = 26, Padding = new Thickness(8, 2, 8, 2), FontSize = 12, Margin = new Thickness(0, 0, 6, 4) };
+                chip.SetResourceReference(FrameworkElement.StyleProperty, "Quiet");
+                chip.Click += (s, a) => { hostBox.Text = addr; hostBox.Focus(); hostBox.SelectAll(); };
+                quickRow.Children.Add(chip);
+            }
+            string detectedGw = NetworkGatewayHelper.GetPrimaryIpv4Gateway();
+            if (!string.IsNullOrEmpty(detectedGw) && Array.IndexOf(presets, detectedGw) < 0)
+            {
+                var gwChip = new Button { Content = "当前网关 " + detectedGw, MinHeight = 26, Padding = new Thickness(8, 2, 8, 2), FontSize = 12, Margin = new Thickness(0, 0, 0, 4) };
+                gwChip.SetResourceReference(FrameworkElement.StyleProperty, "Quiet");
+                gwChip.Click += (s, a) => { hostBox.Text = detectedGw; hostBox.Focus(); hostBox.SelectAll(); };
+                quickRow.Children.Add(gwChip);
+            }
+            root.Children.Add(quickRow);
+
+            var errText = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
+            errText.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+            root.Children.Add(errText);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancelBtn = new Button { Content = "取消", MinWidth = 84, MinHeight = 34, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 10, 0) };
+            cancelBtn.Click += (s, a) => { dlg.DialogResult = false; dlg.Close(); };
+            var retryBtn = new Button { Content = "更新目标并重试", MinWidth = 124, MinHeight = 34, Padding = new Thickness(16, 4, 16, 4), IsDefault = true };
+            retryBtn.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+            retryBtn.Click += (s, a) =>
+            {
+                string h = hostBox.Text.Trim();
+                string u = userBox.Text.Trim();
+                int p;
+                if (!IsSafeSshHost(h))
+                {
+                    errText.Text = "主机格式无效：请填写有效的 IPv4 地址（如 192.168.1.1）、IPv6 或域名（如 router.lan）。";
+                    errText.Visibility = Visibility.Visible;
+                    return;
+                }
+                if (!IsSafeSshUser(u))
+                {
+                    errText.Text = "用户名格式无效：仅允许字母、数字、下划线、点或连字符。";
+                    errText.Visibility = Visibility.Visible;
+                    return;
+                }
+                if (!Int32.TryParse(portBox.Text.Trim(), out p) || p < 1 || p > 65535)
+                {
+                    errText.Text = "端口需在 1–65535 之间。";
+                    errText.Visibility = Visibility.Visible;
+                    return;
+                }
+                SetSshTargetValues(h, p.ToString(), u, true);
+                dlg.DialogResult = true;
+                dlg.Close();
+            };
+            btnRow.Children.Add(cancelBtn);
+            btnRow.Children.Add(retryBtn);
+            root.Children.Add(btnRow);
+
+            card.Child = root;
+            dlg.Content = card;
+            dlg.Loaded += (s, a) => { hostBox.Focus(); hostBox.SelectAll(); };
+            dlg.MouseLeftButtonDown += (s, a) =>
+            {
+                if (a.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { dlg.DragMove(); } catch { }
+                }
+            };
+            return dlg.ShowDialog() == true;
+        }
+
+        private void InitTerminalDrawer()
+        {
+            var toggleBtn = (Button)Window.FindName("TerminalToggleButton");
+            if (toggleBtn != null) toggleBtn.Click += (s, a) => ToggleTerminalDrawer();
+
+            var copyBtn = (Button)Window.FindName("TerminalCopyLogButton");
+            if (copyBtn != null) copyBtn.Click += (s, a) =>
+            {
+                var doc = (FlowDocument)Window.FindName("TerminalDocument");
+                if (doc == null) return;
+                var range = new TextRange(doc.ContentStart, doc.ContentEnd);
+                string txt = range.Text;
+                if (!string.IsNullOrEmpty(txt)) Clipboard.SetText(txt);
+            };
+
+            var clearBtn = (Button)Window.FindName("TerminalClearLogButton");
+            if (clearBtn != null) clearBtn.Click += (s, a) => ClearTerminalOutput();
+
+            var expandBtn = (Button)Window.FindName("TerminalExpandButton");
+            if (expandBtn != null) expandBtn.Click += (s, a) =>
+            {
+                terminalExpanded = !terminalExpanded;
+                var drawer = (Border)Window.FindName("TerminalDrawer");
+                if (drawer != null) drawer.Height = terminalExpanded ? 410 : 260;
+                expandBtn.Content = terminalExpanded ? "还原" : "加高";
+            };
+
+            var stopBtn = (Button)Window.FindName("TerminalStopButton");
+            if (stopBtn != null) stopBtn.Click += (s, a) => StopTerminalSession(false);
+
+            var closeBtn = (Button)Window.FindName("TerminalCloseButton");
+            if (closeBtn != null) closeBtn.Click += (s, a) =>
+            {
+                terminalOpenBeforeFlash = false;
+                Show("TerminalDrawer", false);
+            };
+
+            var sendYesBtn = (Button)Window.FindName("TerminalSendYesButton");
+            if (sendYesBtn != null) sendYesBtn.Click += (s, a) =>
+            {
+                if (terminalSession != null && terminalSession.IsRunning)
+                {
+                    terminalSession.WriteText("yes\r");
+                    Show("TerminalHintRow", false);
+                    Show("TerminalSendYesButton", false);
+                    FocusTerminalInput();
+                }
+            };
+
+            var maskBtn = (Button)Window.FindName("TerminalMaskToggleButton");
+            if (maskBtn != null) maskBtn.Click += (s, a) => SetTerminalPasswordMode(!terminalPasswordMode, true, true);
+
+            var ctrlCBtn = (Button)Window.FindName("TerminalCtrlCButton");
+            if (ctrlCBtn != null) ctrlCBtn.Click += (s, a) =>
+            {
+                if (terminalSession != null && terminalSession.IsRunning)
+                    terminalSession.WriteText("\x03");
+                FocusTerminalInput();
+            };
+
+            var enterBtn = (Button)Window.FindName("TerminalEnterButton");
+            if (enterBtn != null) enterBtn.Click += (s, a) =>
+            {
+                if (terminalSession != null && terminalSession.IsRunning)
+                    terminalSession.WriteText("\r");
+                FocusTerminalInput();
+            };
+
+            var sendBtn = (Button)Window.FindName("TerminalSendButton");
+            if (sendBtn != null) sendBtn.Click += (s, a) => SendTerminalInput();
+
+            var inputBox = (TextBox)Window.FindName("TerminalInputBox");
+            if (inputBox != null)
+            {
+                inputBox.TextChanged += (s, a) => UpdateTerminalInputHints();
+                inputBox.PreviewKeyDown += (s, a) =>
+                {
+                    if (a.Key == Key.Enter) { SendTerminalInput(); a.Handled = true; }
+                    else if (a.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && string.IsNullOrEmpty(inputBox.SelectedText))
+                    {
+                        if (terminalSession != null && terminalSession.IsRunning) terminalSession.WriteText("\x03");
+                        a.Handled = true;
+                    }
+                };
+            }
+
+            var pwdBox = (PasswordBox)Window.FindName("TerminalPasswordBox");
+            if (pwdBox != null)
+            {
+                pwdBox.PasswordChanged += (s, a) => UpdateTerminalInputHints();
+                pwdBox.PreviewKeyDown += (s, a) =>
+                {
+                    if (a.Key == Key.Enter) { SendTerminalInput(); a.Handled = true; }
+                };
+            }
+            UpdateTerminalInputHints();
+        }
+
+        private void ToggleTerminalDrawer()
+        {
+            var drawer = (Border)Window.FindName("TerminalDrawer");
+            if (drawer == null) return;
+            bool show = drawer.Visibility != Visibility.Visible;
+            drawer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            terminalOpenBeforeFlash = show;
+            if (show) FocusTerminalInput();
+        }
+
+        private void OpenTerminalDrawer()
+        {
+            terminalOpenBeforeFlash = true;
+            Show("TerminalDrawer", true);
+        }
+
+        private void FocusTerminalInput()
+        {
+            if (terminalPasswordMode)
+            {
+                var p = (PasswordBox)Window.FindName("TerminalPasswordBox");
+                if (p != null) p.Focus();
+            }
+            else
+            {
+                var t = (TextBox)Window.FindName("TerminalInputBox");
+                if (t != null) t.Focus();
+            }
+        }
+
+        private void UpdateTerminalInputHints()
+        {
+            var hint = (TextBlock)Window.FindName("TerminalInputHint");
+            if (hint == null) return;
+            var inputBox = (TextBox)Window.FindName("TerminalInputBox");
+            var pwdBox = (PasswordBox)Window.FindName("TerminalPasswordBox");
+            bool isEmpty = terminalPasswordMode
+                ? (pwdBox == null || string.IsNullOrEmpty(pwdBox.Password))
+                : (inputBox == null || string.IsNullOrEmpty(inputBox.Text));
+            hint.Text = terminalPasswordMode
+                ? "请输入 SSH 密码，按回车发送（不落盘）"
+                : "输入命令或回答，按回车发送（如 yes）";
+            hint.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void SetTerminalPasswordMode(bool masked, bool focus, bool preserveText)
+        {
+            if (masked != terminalPasswordMode && preserveText)
+            {
+                var inputBox = (TextBox)Window.FindName("TerminalInputBox");
+                var pwdBox = (PasswordBox)Window.FindName("TerminalPasswordBox");
+                if (inputBox != null && pwdBox != null)
+                {
+                    if (masked) { pwdBox.Password = inputBox.Text; inputBox.Clear(); }
+                    else { inputBox.Text = pwdBox.Password; inputBox.CaretIndex = inputBox.Text.Length; pwdBox.Clear(); }
+                }
+            }
+            terminalPasswordMode = masked;
+            Show("TerminalInputBox", !masked);
+            Show("TerminalPasswordBox", masked);
+            var maskBtn = (Button)Window.FindName("TerminalMaskToggleButton");
+            if (maskBtn != null)
+            {
+                maskBtn.Content = masked ? "显示" : "隐藏";
+                maskBtn.ToolTip = masked ? "显示当前输入的明文" : "隐藏输入内容（切换为密码掩码）";
+            }
+            UpdateTerminalInputHints();
+            if (focus) FocusTerminalInput();
+        }
+
+        private void SendTerminalInput()
+        {
+            if (terminalSession == null || !terminalSession.IsRunning)
+            {
+                Label("TerminalHintText").Text = "当前没有运行中的 SSH 会话，请先在上方点击连接、探测或安装。";
+                Show("TerminalSendYesButton", false);
+                Show("TerminalHintRow", true);
+                return;
+            }
+            if (terminalPasswordMode)
+            {
+                var pwdBox = (PasswordBox)Window.FindName("TerminalPasswordBox");
+                if (pwdBox == null) return;
+                string pwd = pwdBox.Password;
+                if (string.IsNullOrEmpty(pwd))
+                {
+                    Label("TerminalHintText").Text = "密码为空，请先输入 SSH 密码后再发送；若路由器确实无密码，请直接点击「回车」。";
+                    Show("TerminalSendYesButton", false);
+                    Show("TerminalHintRow", true);
+                    pwdBox.Focus();
+                    return;
+                }
+                pwdBox.Clear();
+                terminalSession.WriteText(pwd + "\r");
+                AppendTerminalSystemLine("[已发送密码，正在等待路由器验证…]", "Muted");
+                SetTerminalPasswordMode(false, true, false);
+                Show("TerminalHintRow", false);
+            }
+            else
+            {
+                var inputBox = (TextBox)Window.FindName("TerminalInputBox");
+                if (inputBox == null) return;
+                string text = inputBox.Text;
+                inputBox.Clear();
+                terminalSession.WriteText(text + "\r");
+                inputBox.Focus();
+            }
+        }
+
+        private void ClearTerminalOutput()
+        {
+            var doc = (FlowDocument)Window.FindName("TerminalDocument");
+            if (doc != null) doc.Blocks.Clear();
+            terminalCurrentParagraph = null;
+            terminalLineCount = 0;
+            terminalLineProbe.Length = 0;
+            terminalHostKeyPromptShown = false;
+            terminalHostChangedShown = false;
+            Show("TerminalHintRow", false);
+            Show("TerminalSendYesButton", false);
+        }
+
+        private void AppendTerminalSystemLine(string text, string colorKey)
+        {
+            var doc = (FlowDocument)Window.FindName("TerminalDocument");
+            if (doc == null) return;
+            var p = new Paragraph { Margin = new Thickness(0, 2, 0, 2) };
+            var run = new Run(text);
+            run.SetResourceReference(TextElement.ForegroundProperty, colorKey);
+            p.Inlines.Add(run);
+            doc.Blocks.Add(p);
+            terminalCurrentParagraph = null;
+            terminalLineCount++;
+            TrimTerminalLines();
+            var rtb = (RichTextBox)Window.FindName("TerminalOutput");
+            if (rtb != null) rtb.ScrollToEnd();
+        }
+
+        private void TrimTerminalLines()
+        {
+            var doc = (FlowDocument)Window.FindName("TerminalDocument");
+            if (doc == null) return;
+            while (terminalLineCount > TerminalMaxLines && doc.Blocks.FirstBlock != null)
+            {
+                doc.Blocks.Remove(doc.Blocks.FirstBlock);
+                terminalLineCount--;
+            }
+        }
+
+        private void StopTerminalSession(bool silent)
+        {
+            var session = terminalSession;
+            terminalSession = null;
+            if (session != null)
+            {
+                try { session.Dispose(); } catch (Exception) { }
+            }
+            var stopBtn = (Button)Window.FindName("TerminalStopButton");
+            if (stopBtn != null) stopBtn.Visibility = Visibility.Collapsed;
+            if (!silent)
+            {
+                Get<Ellipse>("TerminalStatusDot").SetResourceReference(Shape.FillProperty, "Muted");
+                AppendTerminalSystemLine("[已手动停止当前终端会话]", "Muted");
+                SetTerminalPasswordMode(false, false, false);
+                Show("TerminalHintRow", false);
+                Show("TerminalSendYesButton", false);
+            }
+        }
+
+        private void EnqueueTerminalOutput(string chunk)
+        {
+            if (string.IsNullOrEmpty(chunk)) return;
+            lock (terminalQueueLock)
+            {
+                terminalPendingChunks.Enqueue(chunk);
+            }
+            if (Interlocked.CompareExchange(ref terminalFlushScheduled, 1, 0) == 0)
+            {
+                Window.Dispatcher.BeginInvoke(new Action(FlushTerminalOutput), System.Windows.Threading.DispatcherPriority.Background);
+            }
+        }
+
+        private void FlushTerminalOutput()
+        {
+            try
+            {
+                var doc = (FlowDocument)Window.FindName("TerminalDocument");
+                var rtb = (RichTextBox)Window.FindName("TerminalOutput");
+                if (doc == null || rtb == null || terminalParser == null) return;
+
+                bool stickToBottom = (rtb.VerticalOffset + rtb.ViewportHeight) >= (rtb.ExtentHeight - 28);
+                var batch = new System.Text.StringBuilder();
+                lock (terminalQueueLock)
+                {
+                    while (terminalPendingChunks.Count > 0) batch.Append(terminalPendingChunks.Dequeue());
+                }
+                if (batch.Length == 0) return;
+
+                var tokens = terminalParser.Feed(batch.ToString());
+                for (int i = 0; i < tokens.Count; i++)
+                {
+                    var tk = tokens[i];
+                    if (tk.Kind == AnsiTokenKind.NewLine)
+                    {
+                        EnsureTerminalParagraph(doc);
+                        terminalCurrentParagraph = null;
+                        terminalLineCount++;
+                        terminalLineProbe.Length = 0;
+                    }
+                    else if (tk.Kind == AnsiTokenKind.CarriageReturn)
+                    {
+                        if (terminalCurrentParagraph != null) terminalCurrentParagraph.Inlines.Clear();
+                        terminalLineProbe.Length = 0;
+                    }
+                    else if (tk.Kind == AnsiTokenKind.Backspace)
+                    {
+                        if (terminalLineProbe.Length > 0) terminalLineProbe.Length--;
+                        if (terminalCurrentParagraph != null && terminalCurrentParagraph.Inlines.LastInline is Run)
+                        {
+                            var lastRun = (Run)terminalCurrentParagraph.Inlines.LastInline;
+                            if (lastRun.Text.Length > 1) lastRun.Text = lastRun.Text.Substring(0, lastRun.Text.Length - 1);
+                            else terminalCurrentParagraph.Inlines.Remove(lastRun);
+                        }
+                    }
+                    else if (tk.Kind == AnsiTokenKind.Text && !string.IsNullOrEmpty(tk.Text))
+                    {
+                        EnsureTerminalParagraph(doc);
+                        var run = new Run(tk.Text);
+                        run.SetResourceReference(TextElement.ForegroundProperty, tk.ColorKey);
+                        if (tk.Bold) run.FontWeight = FontWeights.SemiBold;
+                        terminalCurrentParagraph.Inlines.Add(run);
+                        terminalLineProbe.Append(tk.Text);
+                    }
+                }
+                TrimTerminalLines();
+                UpdateTerminalSmartHints(terminalLineProbe.ToString(), batch.ToString());
+                if (stickToBottom) rtb.ScrollToEnd();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref terminalFlushScheduled, 0);
+                bool hasMore;
+                lock (terminalQueueLock) { hasMore = terminalPendingChunks.Count > 0; }
+                if (hasMore && Interlocked.CompareExchange(ref terminalFlushScheduled, 1, 0) == 0)
+                {
+                    Window.Dispatcher.BeginInvoke(new Action(FlushTerminalOutput), System.Windows.Threading.DispatcherPriority.Background);
+                }
+            }
+        }
+
+        private void EnsureTerminalParagraph(FlowDocument doc)
+        {
+            if (terminalCurrentParagraph == null)
+            {
+                terminalCurrentParagraph = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
+                doc.Blocks.Add(terminalCurrentParagraph);
+            }
+        }
+
+        private void UpdateTerminalSmartHints(string currentLine, string rawBatch)
+        {
+            string combined = ((rawBatch ?? "") + "\n" + (currentLine ?? "")).ToLowerInvariant();
+            if (string.IsNullOrEmpty(combined)) return;
+            if (!terminalHostChangedShown && combined.Contains("remote host identification has changed"))
+            {
+                terminalHostChangedShown = true;
+                Label("TerminalHintText").Text = "检测到主机指纹变更（路由器重刷固件后常见）。确认是本人设备后，可清理旧指纹再连接。";
+                Show("TerminalSendYesButton", false);
+                Show("TerminalHintRow", true);
+            }
+            else if (!terminalHostKeyPromptShown && combined.Contains("are you sure you want to continue connecting"))
+            {
+                terminalHostKeyPromptShown = true;
+                Label("TerminalHintText").Text = "首次连接此主机，需确认信任其 SSH 指纹：";
+                Show("TerminalSendYesButton", true);
+                Show("TerminalHintRow", true);
+            }
+            else if (!terminalPasswordMode && (combined.Contains("password:") || combined.Contains("password：") || combined.Contains("passphrase for key") || combined.Contains("enter passphrase")))
+            {
+                SetTerminalPasswordMode(true, true, false);
+                Label("TerminalHintText").Text = "检测到密码提示，已自动切换为隐藏输入（按回车发送，不落盘）。";
+                Show("TerminalSendYesButton", false);
+                Show("TerminalHintRow", true);
+            }
+        }
+
+        private static string FormatSshExitMessage(int code)
+        {
+            if (code == 0) return "[会话已正常结束]";
+            if (code == 1) return "[会话已结束：远端命令执行失败或主动中断（退出码 1）]";
+            if (code == 2) return "[会话已结束：命令参数或脚本语法错误（退出码 2）]";
+            if (code == 126) return "[会话已结束：远端命令无执行权限（退出码 126）]";
+            if (code == 127) return "[会话已结束：远端缺少所需命令（退出码 127）]";
+            if (code == 130) return "[会话已结束：已收到 Ctrl+C 中断（退出码 130）]";
+            if (code == 255) return "[SSH 连接已断开：可能是密码错误、连接超时、拒绝连接或主机指纹不匹配（退出码 255）]";
+            if (code == -1) return "[会话已结束：无法获取退出状态（退出码 -1）]";
+            return "[会话已结束（退出码 " + code + "）]";
+        }
+
+        private bool LaunchSshCommandUnified(string title, string sshArgs, string fallbackCmdArgs, string feedbackTarget, string successMsg)
+        {
+            string sshExe = ConPtySession.FindSshExecutable();
+            if (ConPtySession.IsSupported && !string.IsNullOrEmpty(sshExe))
+            {
+                if (terminalSession != null && terminalSession.IsRunning)
+                {
+                    if (!ShowThemedDialog("内置终端正在运行", "当前已有 SSH 会话正在运行。是否终止它并启动「" + title + "」？", "终止并启动", "取消", false))
+                        return false;
+                    StopTerminalSession(true);
+                }
+
+                string commandLine = "\"" + sshExe + "\" " + sshArgs;
+                if (commandLine.Length > 28000)
+                {
+                    SetFeedback(feedbackTarget, "生成的命令行过长（" + commandLine.Length + " 字符），请使用「复制脚本」手动执行。", "Error");
+                    return false;
+                }
+
+                OpenTerminalDrawer();
+                ClearTerminalOutput();
+                terminalParser = new AnsiStreamParser();
+                Label("TerminalTitle").Text = title;
+                Get<Ellipse>("TerminalStatusDot").SetResourceReference(Shape.FillProperty, "Accent");
+                Show("TerminalStopButton", true);
+                SetTerminalPasswordMode(false, true, false);
+                AppendTerminalSystemLine("[内置终端已启动] " + title, "Muted");
+
+                var session = new ConPtySession();
+                terminalSession = session;
+                session.OutputReceived += EnqueueTerminalOutput;
+                session.Exited += code =>
+                {
+                    Window.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (terminalSession != session) return;
+                        FlushTerminalOutput();
+                        terminalSession = null;
+                        try { session.Dispose(); } catch (Exception) { }
+                        Show("TerminalStopButton", false);
+                        SetTerminalPasswordMode(false, false, false);
+                        bool ok = code == 0;
+                        Get<Ellipse>("TerminalStatusDot").SetResourceReference(Shape.FillProperty, ok ? "Success" : "Error");
+                        AppendTerminalSystemLine(FormatSshExitMessage(code), ok ? "Success" : "Error");
+                    }));
+                };
+
+                try
+                {
+                    session.Start(commandLine, 100, 28);
+                    SetFeedback(feedbackTarget, successMsg, "Success");
+                    return true;
+                }
+                catch (Exception failure)
+                {
+                    StopTerminalSession(true);
+                    AppendTerminalSystemLine("[内置终端启动失败，尝试外部终端回退] " + failure.Message, "Error");
+                }
+            }
+
+            if (fallbackCmdArgs.Length > 7900)
+            {
+                SetFeedback(feedbackTarget, "当前环境不支持内置终端且命令行过长（" + fallbackCmdArgs.Length + " 字符），请使用「复制脚本」手动执行。", "Error");
+                return false;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe", fallbackCmdArgs) { UseShellExecute = true });
+                SetFeedback(feedbackTarget, successMsg + "（已回退外部终端）", "Success");
+                return true;
+            }
+            catch (Exception failure)
+            {
+                SetFeedback(feedbackTarget, "启动系统终端失败：" + failure.Message, "Error");
+                return false;
             }
         }
 
@@ -1099,10 +1941,39 @@ namespace RouterFirmwareInstaller
 
         private static bool IsSafeSshHost(string host)
         {
-            if (String.IsNullOrEmpty(host) || host.Length > 253 || host.StartsWith("-", StringComparison.Ordinal)) return false;
-            System.Net.IPAddress ip;
-            if (System.Net.IPAddress.TryParse(host, out ip)) return true;
-            return System.Text.RegularExpressions.Regex.IsMatch(host, @"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\z");
+            if (String.IsNullOrEmpty(host) || host.Length > 253 ||
+                host.StartsWith("-", StringComparison.Ordinal) ||
+                host.StartsWith(".", StringComparison.Ordinal) ||
+                host.EndsWith(".", StringComparison.Ordinal)) return false;
+
+            if (String.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+
+            if (host.IndexOf(':') >= 0)
+            {
+                System.Net.IPAddress ip6;
+                return System.Net.IPAddress.TryParse(host, out ip6) &&
+                       ip6.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+            }
+
+            if (System.Text.RegularExpressions.Regex.IsMatch(host, @"\A\d{1,3}(?:\.\d{1,3}){3}\z"))
+            {
+                string[] octets = host.Split('.');
+                for (int i = 0; i < 4; i++)
+                {
+                    int val;
+                    if (!Int32.TryParse(octets[i], out val) || val < 0 || val > 255) return false;
+                }
+                return true;
+            }
+
+            if (host.IndexOf('.') < 0) return false;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(host, @"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\z"))
+                return false;
+
+            string[] labels = host.Split('.');
+            // Reject malformed IP-like strings (e.g. 192.168.100.16578578hkjlk)
+            string last = labels[labels.Length - 1];
+            return System.Text.RegularExpressions.Regex.IsMatch(last, @"\A(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})\z");
         }
 
         private static bool IsSafeSshUser(string user)
@@ -1121,7 +1992,7 @@ namespace RouterFirmwareInstaller
             int port;
             if (!IsSafeSshHost(host))
             {
-                feedback = "主机格式无效：仅允许 IPv4、IPv6 或不含特殊字符的域名。";
+                feedback = "主机格式无效：请填写有效的 IPv4 地址（如 192.168.1.1）、IPv6 或域名（如 router.lan）。";
                 return false;
             }
             if (!IsSafeSshUser(user))
@@ -1140,26 +2011,26 @@ namespace RouterFirmwareInstaller
             return true;
         }
 
+        private void SetFeedback(string name, string message, string brushKey)
+        {
+            var label = Label(name);
+            if (label == null) return;
+            label.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+            label.Text = message;
+        }
+
         private void LaunchSsh()
         {
             string command, args, feedback;
             if (!TryBuildSshCommand(out command, out args, out feedback))
             {
-                Label("SshFeedback").Foreground = error;
-                Label("SshFeedback").Text = feedback;
+                SetFeedback("SshFeedback", feedback, "Error");
                 return;
             }
-            try
-            {
-                Process.Start(new ProcessStartInfo("cmd.exe", "/k " + command) { UseShellExecute = true });
-                Label("SshFeedback").Foreground = success;
-                Label("SshFeedback").Text = "已启动 SSH 终端：" + command;
-            }
-            catch (Exception failure)
-            {
-                Label("SshFeedback").Foreground = error;
-                Label("SshFeedback").Text = "启动终端失败：" + failure.Message;
-            }
+            string host = Get<TextBox>("SshHost").Text.Trim();
+            string user = Get<TextBox>("SshUser").Text.Trim();
+            string port = Get<TextBox>("SshPort").Text.Trim();
+            LaunchSshCommandUnified("SSH 终端 · " + user + "@" + host + ":" + port, args, "/k " + command, "SshFeedback", "已在内置终端打开 SSH：" + command);
         }
 
         private void CopySshCommand()
@@ -1167,13 +2038,11 @@ namespace RouterFirmwareInstaller
             string command, args, feedback;
             if (!TryBuildSshCommand(out command, out args, out feedback))
             {
-                Label("SshFeedback").Foreground = error;
-                Label("SshFeedback").Text = feedback;
+                SetFeedback("SshFeedback", feedback, "Error");
                 return;
             }
             Clipboard.SetText(command);
-            Label("SshFeedback").Foreground = success;
-            Label("SshFeedback").Text = "已复制命令：" + command;
+            SetFeedback("SshFeedback", "已复制命令：" + command, "Success");
         }
 
         private async Task ExportImageAsync()
@@ -1182,7 +2051,7 @@ namespace RouterFirmwareInstaller
             string problem = null;
             if (Busy || readyImage == null || Image == null || !TryReadFirstBoot(out settings, out problem))
             {
-                if (!String.IsNullOrEmpty(problem)) SetStatus(problem, error);
+                if (!String.IsNullOrEmpty(problem)) SetStatus(problem, "Error");
                 return;
             }
             string baseName = System.IO.Path.GetFileName(Image.name);
@@ -1202,7 +2071,7 @@ namespace RouterFirmwareInstaller
             writing = true;
             request = new CancellationTokenSource();
             UpdateActions();
-            SetStatus("正在导出可刷写映像文件…", accent);
+            SetStatus("正在导出可刷写映像文件…", "Accent");
             try
             {
                 StagedImage staged;
@@ -1241,7 +2110,7 @@ namespace RouterFirmwareInstaller
                     catch (UnauthorizedAccessException) { }
                     SetStatus(shaSaved
                         ? "已导出映像文件（含 SHA-256 校验文件）：" + System.IO.Path.GetFileName(target)
-                        : "已导出映像文件，但 .sha256 校验文件写入失败：" + System.IO.Path.GetFileName(target), shaSaved ? success : muted);
+                        : "已导出映像文件，但 .sha256 校验文件写入失败：" + System.IO.Path.GetFileName(target), shaSaved ? "Success" : "Muted");
                     MessageBox.Show(Window,
                         "已成功导出可直接刷写的映像文件：\n" + target + "\n\nSHA-256: " + digest +
                         (shaSaved ? "" : "\n\n[提示] .sha256 校验文件未能写入（请检查目录权限）。") +
@@ -1249,8 +2118,8 @@ namespace RouterFirmwareInstaller
                         "导出完成", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
-            catch (OperationCanceledException) { SetStatus("已取消导出映像。", muted); }
-            catch (Exception failure) { SetStatus("导出失败：" + failure.Message, error); }
+            catch (OperationCanceledException) { SetStatus("已取消导出映像。", "Muted"); }
+            catch (Exception failure) { SetStatus("导出失败：" + failure.Message, "Error"); }
             finally { writing = false; UpdateActions(); }
         }
 
@@ -1275,22 +2144,18 @@ namespace RouterFirmwareInstaller
             int port;
             if (!IsSafeSshHost(host) || !Int32.TryParse(portText, out port) || port < 1 || port > 65535)
             {
-                Label("SshFeedback").Foreground = error;
-                Label("SshFeedback").Text = "请填写有效的主机 IP/域名和端口（1–65535）。";
+                SetFeedback("SshFeedback", "请填写有效的主机 IP/域名和端口（1–65535）。", "Error");
                 return;
             }
-            Label("SshFeedback").Foreground = muted;
-            Label("SshFeedback").Text = "正在检测 " + host + ":" + port + " 连通性…";
+            SetFeedback("SshFeedback", "正在检测 " + host + ":" + port + " 连通性…", "Muted");
             bool ok = await CheckTcpReachableAsync(host, port);
             if (ok)
             {
-                Label("SshFeedback").Foreground = success;
-                Label("SshFeedback").Text = "[OK] " + host + ":" + port + " 端口可达，可以直接连接或一键执行初始化。";
+                SetFeedback("SshFeedback", "[OK] " + host + ":" + port + " 端口可达，可以直接连接或一键执行初始化。", "Success");
             }
             else
             {
-                Label("SshFeedback").Foreground = error;
-                Label("SshFeedback").Text = "[不可达] 无法连接 " + host + ":" + port + "。请检查：1) 网线是否插在 LAN 口；2) 电脑是否拿到同网段 IP（如 iStoreOS 为 192.168.100.x）；3) 路由器是否已完成启动且开启了 Dropbear SSH。";
+                SetFeedback("SshFeedback", "[不可达] 无法连接 " + host + ":" + port + "。请检查：1) 网线是否插在 LAN 口；2) 电脑是否拿到同网段 IP（如 iStoreOS 为 192.168.100.x）；3) 路由器是否已完成启动且开启了 Dropbear SSH。", "Error");
             }
         }
 
@@ -1302,8 +2167,7 @@ namespace RouterFirmwareInstaller
                 System.Net.IPAddress parsed;
                 if (!System.Net.IPAddress.TryParse(lanIp, out parsed) || parsed.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                 {
-                    Label("SshInitFeedback").Foreground = error;
-                    Label("SshInitFeedback").Text = "LAN IP 格式无效，请填写如 192.168.8.1 的 IPv4 地址（或留空）。";
+                    SetFeedback("SshInitFeedback", "LAN IP 格式无效，请填写如 192.168.8.1 的 IPv4 地址（或留空）。", "Error");
                     return;
                 }
             }
@@ -1316,8 +2180,7 @@ namespace RouterFirmwareInstaller
             bool openClash = Get<CheckBox>("SshInitOpenClash").IsChecked == true;
             if (openBox && openClash)
             {
-                Label("SshInitFeedback").Foreground = error;
-                Label("SshInitFeedback").Text = "Open-Box 与 OpenClash 存在透明代理/端口冲突，请只勾选其中一项。";
+                SetFeedback("SshInitFeedback", "Open-Box 与 OpenClash 存在透明代理/端口冲突，请只勾选其中一项。", "Error");
                 return;
             }
             int openBoxPort = 3036;
@@ -1327,22 +2190,19 @@ namespace RouterFirmwareInstaller
                 int[] reserved = { 22, 80, 443, 9095, 7853, 7854, 7891 };
                 if (!Int32.TryParse(portText, out openBoxPort) || openBoxPort < 1 || openBoxPort > 65535)
                 {
-                    Label("SshInitFeedback").Foreground = error;
-                    Label("SshInitFeedback").Text = "Open-Box 面板端口需为 1–65535 之间的整数。";
+                    SetFeedback("SshInitFeedback", "Open-Box 面板端口需为 1–65535 之间的整数。", "Error");
                     return;
                 }
                 if (Array.IndexOf(reserved, openBoxPort) >= 0)
                 {
-                    Label("SshInitFeedback").Foreground = error;
-                    Label("SshInitFeedback").Text = "Open-Box 面板端口不能使用保留/冲突端口（22/80/443/9095/7853/7854/7891）。";
+                    SetFeedback("SshInitFeedback", "Open-Box 面板端口不能使用保留/冲突端口（22/80/443/9095/7853/7854/7891）。", "Error");
                     return;
                 }
             }
 
             if (!dryRun && lanIp.Length == 0 && !eth0Wan && !https && !zhCn && !temp && !expand && !openBox && !openClash)
             {
-                Label("SshInitFeedback").Foreground = muted;
-                Label("SshInitFeedback").Text = "请先勾选至少一项操作（或填写新 LAN IP）。";
+                SetFeedback("SshInitFeedback", "请先勾选至少一项操作（或填写新 LAN IP）。", "Muted");
                 return;
             }
 
@@ -1350,29 +2210,28 @@ namespace RouterFirmwareInstaller
             if (copyOnly)
             {
                 Clipboard.SetText(script);
-                Label("SshInitFeedback").Foreground = success;
-                Label("SshInitFeedback").Text = "已复制初始化脚本，可在任意 SSH 终端粘贴执行。";
+                SetFeedback("SshInitFeedback", "已复制初始化脚本，可在任意 SSH 终端粘贴执行。", "Success");
                 return;
             }
 
-            string host = Get<TextBox>("SshHost").Text.Trim();
-            string user = Get<TextBox>("SshUser").Text.Trim();
+            string host, user;
             int port;
-            if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+            while (true)
             {
-                Label("SshInitFeedback").Foreground = error;
-                Label("SshInitFeedback").Text = "请先在上方填写有效的 SSH 主机、端口和用户名。";
-                return;
-            }
+                host = Get<TextBox>("SshHost").Text.Trim();
+                user = Get<TextBox>("SshUser").Text.Trim();
+                if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+                {
+                    SetFeedback("SshInitFeedback", "请先在上方填写有效的 SSH 主机、端口和用户名。", "Error");
+                    return;
+                }
 
-            Label("SshInitFeedback").Foreground = muted;
-            Label("SshInitFeedback").Text = "正在检测 SSH 连通性 (" + host + ":" + port + ")…";
-            bool reachable = await CheckTcpReachableAsync(host, port);
-            if (!reachable)
-            {
-                Label("SshInitFeedback").Foreground = error;
-                Label("SshInitFeedback").Text = "[无法执行] 无法连接 " + host + ":" + port + "。请确认网线连接 LAN 口、IP 正确且路由器已启动。";
-                return;
+                SetFeedback("SshInitFeedback", "正在检测 SSH 连通性 (" + host + ":" + port + ")…", "Muted");
+                bool reachable = await CheckTcpReachableAsync(host, port);
+                if (reachable) break;
+                SetFeedback("SshInitFeedback", "[无法执行] 无法连接 " + host + ":" + port + "。", "Error");
+                if (!ShowSshUnreachableRetryDialog(host, port, user, dryRun ? "仅预检依赖与冲突" : "一键检测并自动执行"))
+                    return;
             }
 
             string gzB64;
@@ -1386,26 +2245,16 @@ namespace RouterFirmwareInstaller
                 gzB64 = Convert.ToBase64String(ms.ToArray());
             }
             string remoteCmd = "sh -c 'echo " + gzB64 + " | (base64 -d 2>/dev/null || openssl base64 -d -A) | (gzip -dc 2>/dev/null || zcat) | sh'";
-            string cmdArgs = "/k ssh -t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
-            if (cmdArgs.Length > 7900)
-            {
-                Label("SshInitFeedback").Foreground = error;
-                Label("SshInitFeedback").Text = "生成的命令行过长（" + cmdArgs.Length + " 字符），请使用「复制脚本」手动执行。";
-                return;
-            }
-            try
-            {
-                Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs) { UseShellExecute = true });
-                Label("SshInitFeedback").Foreground = success;
-                Label("SshInitFeedback").Text = dryRun
-                    ? "已在终端启动自动预检：输入密码后会自动检测系统/依赖/冲突（不会改动配置）。"
-                    : "已在终端启动全自动初始化：输入密码后将自动完成预检与所选配置（无需手动粘贴）。";
-            }
-            catch (Exception failure)
-            {
-                Label("SshInitFeedback").Foreground = error;
-                Label("SshInitFeedback").Text = "启动系统终端失败：" + failure.Message;
-            }
+            string sshArgs = "-t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
+            string cmdArgs = "/k ssh " + sshArgs;
+            LaunchSshCommandUnified(
+                (dryRun ? "SSH 预检 · " : "SSH 初始化 · ") + user + "@" + host + ":" + port,
+                sshArgs,
+                cmdArgs,
+                "SshInitFeedback",
+                dryRun
+                    ? "已在内置终端启动自动预检：输入密码后会自动检测系统/依赖/冲突（不会改动配置）。"
+                    : "已在内置终端启动全自动初始化：输入密码后将自动完成预检与所选配置。");
         }
 
 
@@ -1470,7 +2319,7 @@ namespace RouterFirmwareInstaller
             };
 
             RefreshPluginList();
-            RefreshPluginSshSummary();
+            SyncSshFieldsFromMain();
         }
 
         private void AddPluginCategoryButton(WrapPanel bar, string catId, string title)
@@ -1481,7 +2330,7 @@ namespace RouterFirmwareInstaller
                 Tag = catId,
                 GroupName = "PluginCategory",
                 IsChecked = (catId == "all"),
-                Margin = new Thickness(0, 0, 2, 0),
+                Margin = new Thickness(0, 1, 2, 1),
                 Padding = new Thickness(11, 6, 11, 6),
                 FontSize = 12.5
             };
@@ -1624,6 +2473,12 @@ namespace RouterFirmwareInstaller
             }
         }
 
+        private static void SyncCheckBoxBinding(CheckBox cb)
+        {
+            var binding = cb.GetBindingExpression(ToggleButton.IsCheckedProperty);
+            if (binding != null) binding.UpdateTarget();
+        }
+
         private void OnPluginCheckBoxClick(object sender, RoutedEventArgs e)
         {
             var cb = e.OriginalSource as CheckBox;
@@ -1647,6 +2502,7 @@ namespace RouterFirmwareInstaller
                 }
                 UpdatePluginRowStatesInPlace();
                 UpdatePluginActionState();
+                SyncCheckBoxBinding(cb);
                 return;
             }
 
@@ -1664,7 +2520,7 @@ namespace RouterFirmwareInstaller
                         + "\n\n是否仍然勾选？";
                     if (!ShowThemedDialog(warnTitle, warnMsg, "仍然勾选", "取消", isHigh))
                     {
-                        cb.IsChecked = false;
+                        SyncCheckBoxBinding(cb);
                         return;
                     }
                 }
@@ -1688,7 +2544,7 @@ namespace RouterFirmwareInstaller
                     + " 互斥（不能同时安装）。\n\n是否取消原勾选并改选 " + targetLabel + "？";
                 if (!ShowThemedDialog("互斥插件切换确认", msg, "切换选择", "保留原选", false))
                 {
-                    cb.IsChecked = false;
+                    SyncCheckBoxBinding(cb);
                     return;
                 }
                 for (int i = 0; i < activeConflicts.Count; i++)
@@ -1698,6 +2554,7 @@ namespace RouterFirmwareInstaller
             pluginSelectedIds.Add(id);
             UpdatePluginRowStatesInPlace();
             UpdatePluginActionState();
+            SyncCheckBoxBinding(cb);
         }
 
         private void RefreshPluginList()
@@ -1705,6 +2562,7 @@ namespace RouterFirmwareInstaller
             if (pluginCatalog == null) return;
             var searchBox = (TextBox)Window.FindName("PluginSearchBox");
             string q = searchBox != null ? searchBox.Text : "";
+            Show("PluginSearchHint", string.IsNullOrEmpty(q));
 
             pluginCurrentRows.Clear();
             for (int i = 0; i < pluginCatalog.plugins.Count; i++)
@@ -1725,16 +2583,6 @@ namespace RouterFirmwareInstaller
             UpdatePluginActionState();
         }
 
-        private void RefreshPluginSshSummary()
-        {
-            var summary = Label("PluginSshSummary");
-            if (summary == null) return;
-            string host = Get<TextBox>("SshHost").Text.Trim();
-            string port = Get<TextBox>("SshPort").Text.Trim();
-            string user = Get<TextBox>("SshUser").Text.Trim();
-            summary.Text = "当前 SSH 目标：" + user + "@" + host + ":" + port + "（如需修改请前往「SSH 连接」页签）。支持 apk/opkg 自动识别与中文包自动补装。";
-        }
-
         private void CollectPluginSelection(out List<PluginEntry> entries, out List<string> customPkgs)
         {
             entries = new List<PluginEntry>();
@@ -1750,7 +2598,7 @@ namespace RouterFirmwareInstaller
             var customBox = (TextBox)Window.FindName("PluginCustomBox");
             if (customBox != null && !string.IsNullOrEmpty(customBox.Text))
             {
-                string[] tokens = customBox.Text.Split(new char[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+                string[] tokens = customBox.Text.Split(new char[] { ' ', '\t', '\r', '\n', ',', ';', '　', '，', '；' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < tokens.Length; i++) customPkgs.Add(tokens[i].Trim());
             }
         }
@@ -1764,17 +2612,15 @@ namespace RouterFirmwareInstaller
             var btn = (Button)Window.FindName("PluginInstallButton");
             if (btn != null) btn.Content = "终端一键安装 (" + total + ")";
 
-            var fb = Label("PluginFeedback");
-            if (fb == null) return;
+            if (Label("PluginFeedback") == null) return;
             if (total == 0)
             {
-                fb.Foreground = muted;
-                fb.Text = "勾选上方插件或输入自定义包名后，点击「终端一键安装」。";
+                SetFeedback("PluginFeedback", "勾选上方插件或输入自定义包名后，点击「终端一键安装」。", "Muted");
                 return;
             }
             var check = GetOrRunPluginPreflight(entries, customPkgs);
-            fb.Foreground = check.Errors.Count > 0 ? error : (check.WarningCount > 0 ? accent : success);
-            fb.Text = check.BuildCompactSummary();
+            SetFeedback("PluginFeedback", check.BuildCompactSummary(),
+                check.Errors.Count > 0 ? "Error" : (check.WarningCount > 0 ? "Accent" : "Success"));
         }
 
         private string BuildPluginSelectionKey(IList<PluginEntry> entries, IList<string> customPkgs)
@@ -2061,7 +2907,6 @@ namespace RouterFirmwareInstaller
 
         private async Task RunPluginSshAsync(string mode, bool copyOnly)
         {
-            var fb = Label("PluginFeedback");
             var pkgArgs = new List<string>();
             if (mode == "install")
             {
@@ -2070,22 +2915,24 @@ namespace RouterFirmwareInstaller
                 CollectPluginSelection(out entries, out customPkgs);
                 if (entries.Count == 0 && customPkgs.Count == 0)
                 {
-                    fb.Foreground = muted;
-                    fb.Text = "请先勾选至少一个插件或在上方填写自定义包名。";
+                    SetFeedback("PluginFeedback", "请先勾选至少一个插件或在上方填写自定义包名。", "Muted");
                     return;
                 }
                 var check = GetOrRunPluginPreflight(entries, customPkgs);
                 if (!check.CanProceed)
                 {
-                    fb.Foreground = error;
-                    fb.Text = check.BuildCompactSummary();
+                    SetFeedback("PluginFeedback", check.BuildCompactSummary(), "Error");
                     ShowPreflightReportDialog("无法安装 — 请先处理阻断问题", check, entries.Count + customPkgs.Count);
                     return;
                 }
-                for (int i = 0; i < entries.Count; i++) pkgArgs.Add(entries[i].id);
+                var seenPkg = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (seenPkg.Add(entries[i].id)) pkgArgs.Add(entries[i].id);
+                }
                 for (int i = 0; i < customPkgs.Count; i++)
                 {
-                    if (!pkgArgs.Contains(customPkgs[i])) pkgArgs.Add(customPkgs[i]);
+                    if (seenPkg.Add(customPkgs[i])) pkgArgs.Add(customPkgs[i]);
                 }
             }
 
@@ -2097,29 +2944,32 @@ namespace RouterFirmwareInstaller
             {
                 string copyText = "cat <<'RFI_EOF' | sh -s " + invokeArgs + "\n" + plainScript + "RFI_EOF\n";
                 Clipboard.SetText(copyText);
-                fb.Foreground = success;
-                fb.Text = "已复制在线插件执行脚本（" + pkgArgs.Count + " 个包），可在任意 SSH 终端粘贴执行。";
+                SetFeedback("PluginFeedback", "已复制在线插件执行脚本（" + pkgArgs.Count + " 个包），可在任意 SSH 终端粘贴执行。", "Success");
                 return;
             }
 
-            string host = Get<TextBox>("SshHost").Text.Trim();
-            string user = Get<TextBox>("SshUser").Text.Trim();
+            string host, user;
             int port;
-            if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+            while (true)
             {
-                fb.Foreground = error;
-                fb.Text = "请先在「SSH 连接」页签填写有效的主机、端口和用户名。";
-                return;
-            }
+                host = Get<TextBox>("SshHost").Text.Trim();
+                user = Get<TextBox>("SshUser").Text.Trim();
+                if (!IsSafeSshHost(host) || !IsSafeSshUser(user) || !Int32.TryParse(Get<TextBox>("SshPort").Text.Trim(), out port) || port < 1 || port > 65535)
+                {
+                    string msg = !IsSafeSshHost(host)
+                        ? "主机格式无效：请填写有效的 IPv4 地址（如 192.168.1.1）、IPv6 或域名（如 router.lan）。"
+                        : "请先在上方 SSH 连接条填写有效的端口（1–65535）和用户名。";
+                    SetFeedback("PluginFeedback", msg, "Error");
+                    EchoTerminalIfOpen("已拦截 · " + (string.IsNullOrEmpty(host) ? "空地址" : host), msg, "Error");
+                    return;
+                }
 
-            fb.Foreground = muted;
-            fb.Text = "正在检测 SSH 连通性 (" + host + ":" + port + ")…";
-            bool reachable = await CheckTcpReachableAsync(host, port);
-            if (!reachable)
-            {
-                fb.Foreground = error;
-                fb.Text = "[无法执行] 无法连接 " + host + ":" + port + "。";
-                return;
+                SetFeedback("PluginFeedback", "正在检测 SSH 连通性 (" + host + ":" + port + ")…", "Muted");
+                bool reachable = await CheckTcpReachableAsync(host, port);
+                if (reachable) break;
+                SetFeedback("PluginFeedback", "[无法执行] 无法连接 " + host + ":" + port + "。", "Error");
+                if (!ShowSshUnreachableRetryDialog(host, port, user, mode == "probe" ? "终端探测环境" : "终端一键安装 (" + pkgArgs.Count + ")"))
+                    return;
             }
 
             string gzB64;
@@ -2134,27 +2984,16 @@ namespace RouterFirmwareInstaller
             }
 
             string remoteCmd = "sh -c 'echo " + gzB64 + " | (base64 -d 2>/dev/null || openssl base64 -d -A) | (gzip -dc 2>/dev/null || zcat) | sh -s " + invokeArgs + "'";
-            string cmdArgs = "/k ssh -t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
-            if (cmdArgs.Length > 7900)
-            {
-                fb.Foreground = error;
-                fb.Text = "生成的命令行过长（" + cmdArgs.Length + " 字符），请使用「复制安装脚本」手动执行。";
-                return;
-            }
-
-            try
-            {
-                Process.Start(new ProcessStartInfo("cmd.exe", cmdArgs) { UseShellExecute = true });
-                fb.Foreground = success;
-                fb.Text = mode == "probe"
-                    ? "已在终端启动环境探测：输入密码后查看 apk/opkg、架构与剩余空间。"
-                    : "已在终端启动在线插件安装（" + pkgArgs.Count + " 个包）：输入密码后将自动逐个安装。";
-            }
-            catch (Exception failure)
-            {
-                fb.Foreground = error;
-                fb.Text = "启动系统终端失败：" + failure.Message;
-            }
+            string sshArgs = "-t -p " + port + " " + user + "@" + host + " \"" + remoteCmd + "\"";
+            string cmdArgs = "/k ssh " + sshArgs;
+            LaunchSshCommandUnified(
+                (mode == "probe" ? "环境探测 · " : "在线插件安装 (" + pkgArgs.Count + ") · ") + user + "@" + host + ":" + port,
+                sshArgs,
+                cmdArgs,
+                "PluginFeedback",
+                mode == "probe"
+                    ? "已在内置终端启动环境探测：输入密码后查看 apk/opkg、架构与剩余空间。"
+                    : "已在内置终端启动在线插件安装（" + pkgArgs.Count + " 个包）：输入密码后将自动逐个安装。");
         }
 
         private static string BuildSshInitScript(string lanIp, bool eth0Wan, bool https, bool zhCn, bool temp, bool expand, bool openBox, int openBoxPort, bool openClash, bool dryRun)
@@ -2400,13 +3239,16 @@ namespace RouterFirmwareInstaller
         private void ShowDownloads()
         {
             var dialog = Dialog("已下载镜像", 560);
-            dialog.Background = (Brush)Window.Resources["Panel"];
-            dialog.Foreground = (Brush)Window.Resources["Ink"];
             var panel = new StackPanel { Margin = new Thickness(20) };
             string dir = files.CacheDirectory;
             string[] cached = Directory.Exists(dir) ? Directory.GetFiles(dir) : new string[0];
-            panel.Children.Add(new TextBlock { Text = "当前会话缓存目录（" + cached.Length + " 个文件）：", Foreground = (Brush)dialog.FindResource("Muted"), Margin = new Thickness(0, 0, 0, 8) });
-            var box = new ListBox { Height = 200, Background = (Brush)Window.Resources["Inset"], Foreground = (Brush)Window.Resources["Ink"], BorderBrush = (Brush)Window.Resources["Stroke"], BorderThickness = new Thickness(1), ItemsSource = cached.Length == 0 ? new[] { "暂无已下载镜像" } : cached.Select(System.IO.Path.GetFileName).ToArray() };
+            var heading = new TextBlock { Text = "当前会话缓存目录（" + cached.Length + " 个文件）：", Margin = new Thickness(0, 0, 0, 8) };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            panel.Children.Add(heading);
+            var box = new ListBox { Height = 200, BorderThickness = new Thickness(1), ItemsSource = cached.Length == 0 ? new[] { "暂无已下载镜像" } : cached.Select(System.IO.Path.GetFileName).ToArray() };
+            box.SetResourceReference(Control.BackgroundProperty, "Inset");
+            box.SetResourceReference(Control.ForegroundProperty, "Ink");
+            box.SetResourceReference(Control.BorderBrushProperty, "Stroke");
             panel.Children.Add(box);
             var openBtn = new Button { Content = "打开缓存文件夹", Style = (Style)dialog.FindResource("Primary"), HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 148, Margin = new Thickness(0, 14, 0, 0) };
             openBtn.Click += (sender, args) => { try { Process.Start("explorer.exe", dir); } catch (Win32Exception) { } };

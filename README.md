@@ -31,7 +31,7 @@ Windows 版 EXE 暂未签名。Windows 可能显示 SmartScreen 提示，部分�
 在 Windows PowerShell 运行构建脚本，生成 `dist/RouterFirmwareInstaller.exe`。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+.\build-windows.ps1
 ```
 
 在 Python 3.10 或以上版本运行本地网页面板，可选固件和识别已安装的系统。

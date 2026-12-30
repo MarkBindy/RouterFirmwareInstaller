@@ -9,6 +9,7 @@ const docs = {
   openwrt: 'https://openwrt.org/docs/guide-user/installation/generic.sysupgrade',
   x86: 'https://openwrt.org/docs/guide-user/installation/openwrt_x86',
   istore: 'https://site.istoreos.com/firmware/',
+  fanchmwrt: 'https://download.ttcoder.cn/',
 };
 const selectors = {
   openwrt: 'https://firmware-selector.openwrt.org/',
@@ -19,6 +20,7 @@ let catalog;
 let selected;
 let probe;
 let verifySelection;
+let searchTimer;
 let devicePage = 0;
 const devicesPerPage = 60;
 
@@ -29,9 +31,18 @@ function element(tag, content, className) {
   return node;
 }
 
+function safeExternalUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '#';
+  } catch {
+    return '#';
+  }
+}
+
 function link(content, url, className) {
   const anchor = element('a', content, className);
-  anchor.href = url;
+  anchor.href = safeExternalUrl(url);
   anchor.target = '_blank';
   anchor.rel = 'noreferrer';
   return anchor;
@@ -40,6 +51,7 @@ function link(content, url, className) {
 function guide(device) {
   const active = family();
   if (active === 'istore') return device.guides?.[$('boot').value] || device.guide || device.source || docs.istore;
+  if (active === 'fanchmwrt') return device.guide || device.source || docs.fanchmwrt;
   if (active === 'openwrt' && device.target.startsWith('x86/')) return docs.x86;
   return `${selectors[active]}?${new URLSearchParams({id: device.id,
     target: device.target, version: catalog[active].version})}`;
@@ -61,7 +73,7 @@ function updateHandoff(mode) {
     const test = element('p', '通过 SSH 操作时，可用 sysupgrade -T /tmp/固件文件名 预检查。配置保留按发布说明决定。', 'helper');
     const active = family();
     const official = active === 'immortalwrt' ? link('打开官方固件选择器 ↗', guide(selected))
-      : link('查看官方升级说明 ↗', docs[active]);
+      : link('查看官方升级说明 ↗', active === 'fanchmwrt' ? guide(selected) : docs[active]);
     handoff.append(note, test, official);
   } else {
     handoff.append(element('p', '按官方说明确认启动介质和分区要求。写入磁盘或 SD 卡前，用容量和设备名称核对目标盘。', 'helper'),
@@ -75,20 +87,27 @@ function imageCard(image) {
   card.append(element('p', [image.filesystem, image.size ? `${(image.size / (1024 * 1024)).toFixed(1)} MiB` : ''].filter(Boolean).join(' · '), 'spec'));
   card.append(element('p', image.name, 'filename'));
   const actions = element('div', '', 'actions');
-  const verify = element('button', '校验文件');
-  verify.type = 'button';
-  verify.addEventListener('click', () => {
-    resetVerification();
-    verifySelection = image;
-    $('verify-image').textContent = image.name;
-    $('verify').hidden = false;
-    $('verify-file').focus();
-  });
-  actions.append(link('官方下载 ↗', image.url, 'button-link'), verify);
+  actions.append(link('官方下载 ↗', image.url, 'button-link'));
+  if (image.sha256) {
+    const verify = element('button', '校验文件');
+    verify.type = 'button';
+    verify.addEventListener('click', () => {
+      resetVerification();
+      verifySelection = image;
+      $('verify-image').textContent = image.name;
+      $('verify').hidden = false;
+      $('verify-file').focus();
+    });
+    actions.append(verify);
+  }
   card.append(actions);
-  const digest = element('details', '');
-  digest.append(element('summary', '官方 SHA-256'), element('code', image.sha256, 'filename'));
-  card.append(digest);
+  if (image.sha256) {
+    const digest = element('details', '');
+    digest.append(element('summary', '官方 SHA-256'), element('code', image.sha256, 'filename'));
+    card.append(digest);
+  } else {
+    card.append(element('p', '上游未提供 SHA-256 校验值', 'helper'));
+  }
   return card;
 }
 
@@ -259,10 +278,16 @@ async function start() {
   $('openwrt-version').textContent = `${catalog.openwrt.version} · ${catalog.openwrt.devices.length.toLocaleString()} 个镜像配置`;
   $('istore-version').textContent = `${catalog.istore.devices.length} 个可搜索目录配置`;
   $('immortalwrt-version').textContent = `${catalog.immortalwrt.version} · ${catalog.immortalwrt.devices.length.toLocaleString()} 个镜像配置`;
+  if ($('fanchmwrt-version') && catalog.fanchmwrt) {
+    $('fanchmwrt-version').textContent = `${catalog.fanchmwrt.devices.length} 个型号目录`;
+  }
   $('sources').disabled = false;
   $('modes').disabled = false;
 
-  $('query').addEventListener('input', () => searchDevices());
+  $('query').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => searchDevices(), 120);
+  });
   $('devices-prev').addEventListener('click', () => { devicePage--; searchDevices(false); });
   $('devices-next').addEventListener('click', () => { devicePage++; searchDevices(false); });
   document.querySelectorAll('[data-query]').forEach(button => button.addEventListener('click', () => {

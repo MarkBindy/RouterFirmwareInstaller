@@ -191,7 +191,11 @@ namespace RouterFirmwareInstaller
                         }
                     }
                     catch (IOException) { error = "与写入服务的连接中断。"; }
-                    worker.WaitForExit();
+                    if (!worker.WaitForExit(15000))
+                    {
+                        throw new IOException((error ?? "写入服务在完成状态后未及时退出（超过 15 秒）。") +
+                            (changed ? " 请勿立即拔出介质，确认写入停止后重新制作。" : ""));
+                    }
                     if (!done || worker.ExitCode != 0)
                         throw new IOException((error ?? "写入服务异常退出。") + (changed ? " 请重新制作此介质。" : ""));
                 }

@@ -1,4 +1,4 @@
-export const firmwareNames = {openwrt: 'OpenWrt', istore: 'iStoreOS', immortalwrt: 'ImmortalWrt'};
+export const firmwareNames = {openwrt: 'OpenWrt', istore: 'iStoreOS', immortalwrt: 'ImmortalWrt', fanchmwrt: 'FanchmWrt'};
 
 const archRules = [
   [/^(x86_64|amd64)$/, 'x86-64'], [/^(i[3-6]86|x86|pentium|geode)/, 'x86 32 位'],
@@ -88,6 +88,7 @@ function compareVersions(first, second) {
 export const imageLabels = {
   'combined-efi': 'UEFI 磁盘镜像', combined: '磁盘镜像', factory: '首次安装镜像',
   sysupgrade: 'Sysupgrade 镜像', 'board-image': '板卡镜像', sdcard: 'SD 卡镜像',
+  firmware: '固件镜像',
 };
 
 export function assess({family, source, device, probe, boot, filesystem, reviewed}) {
@@ -128,7 +129,7 @@ export function assess({family, source, device, probe, boot, filesystem, reviewe
       images = device.images.filter(image => image.type === 'sysupgrade' && image.name.endsWith('.img.gz'));
     }
   }
-  if (filesystem) images = images.filter(image => image.filesystem === filesystem);
+  if (filesystem) images = images.filter(image => (image.filesystem || '').startsWith(filesystem));
   images = images.map(image => ({...image, version: image.version || source.version,
     url: image.url || `${source.base}${device.target}/${encodeURIComponent(image.name)}`}));
 

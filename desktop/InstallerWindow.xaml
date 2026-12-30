@@ -6,7 +6,7 @@
         FontFamily="{DynamicResource UiTypeface}" FontSize="16" UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Auto" TextOptions.TextHintingMode="Fixed">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="62" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False" />
+    <WindowChrome CaptionHeight="62" CornerRadius="12" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <SolidColorBrush x:Key="CanvasSurface" Color="#ECF2F9" />
@@ -22,6 +22,7 @@
     <SolidColorBrush x:Key="Success" Color="#086757" />
     <SolidColorBrush x:Key="Panel" Color="#FFFFFF" />
     <SolidColorBrush x:Key="Inset" Color="#F1F6FC" />
+    <SolidColorBrush x:Key="EditorSurface" Color="#EAEEF4" />
     <SolidColorBrush x:Key="Hover" Color="#D9E8FF" />
     <SolidColorBrush x:Key="HoverStroke" Color="#4F7BC6" />
     <SolidColorBrush x:Key="Pressed" Color="#C7DBFC" />
@@ -58,17 +59,100 @@
       <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
     <Style TargetType="ToolTip" BasedOn="{StaticResource PopupText}">
-      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="Background" Value="{DynamicResource Selected}" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="MaxWidth" Value="380" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter MaxWidth="360"
+                                TextElement.Foreground="{TemplateBinding Foreground}">
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                  </Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="ContextMenu" BasedOn="{StaticResource PopupText}">
       <Setter Property="Background" Value="{DynamicResource Panel}" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HasDropShadow" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="5">
+              <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="MenuItem" BasedOn="{StaticResource PopupText}">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="0,1">
+              <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Hover}" />
+                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+                <Setter Property="Cursor" Value="Arrow" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Separator">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="6,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Separator">
+            <Border Height="1" Background="{DynamicResource Stroke}" HorizontalAlignment="Stretch" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="8,4" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Separator">
+            <Border Height="1" Background="{DynamicResource Stroke}" HorizontalAlignment="Stretch" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="ComboBoxItem" BasedOn="{StaticResource PopupText}">
       <Setter Property="Background" Value="Transparent" />
@@ -142,7 +226,7 @@
                      AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
                 <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
                         Margin="0,3,0,0" Padding="4" CornerRadius="8"
-                        Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                        Background="{DynamicResource Inset}" BorderBrush="{DynamicResource SelectedStroke}" BorderThickness="1">
                   <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto">
                     <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                   </ScrollViewer>
@@ -174,9 +258,9 @@
     </Style>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-      <Setter Property="Background" Value="{DynamicResource Panel}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource Inset}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="15,8" />
       <Setter Property="MinHeight" Value="39" />
       <Setter Property="FontWeight" Value="Normal" />
@@ -195,16 +279,16 @@
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="{DynamicResource Hover}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
           <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
         </Trigger>
         <Trigger Property="IsPressed" Value="True">
           <Setter Property="Background" Value="{DynamicResource Pressed}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
         </Trigger>
         <Trigger Property="IsEnabled" Value="False">
           <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
           <Setter Property="Foreground" Value="{DynamicResource Muted}" />
           <Setter Property="Cursor" Value="Arrow" />
         </Trigger>
@@ -349,13 +433,12 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="TabBg" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+            <Border x:Name="TabBg" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="7" Padding="{TemplateBinding Padding}">
               <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
                 <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Selected}" />
-                <Setter TargetName="TabBg" Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
@@ -368,7 +451,6 @@
                   <Condition Property="IsMouseOver" Value="True" />
                 </MultiTrigger.Conditions>
                 <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Selected}" />
-                <Setter TargetName="TabBg" Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </MultiTrigger>
             </ControlTemplate.Triggers>
@@ -384,23 +466,20 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Tab" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+            <Border x:Name="Tab" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="7" Padding="{TemplateBinding Padding}">
               <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Selected}" />
-                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Hover}" />
-                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Pressed}" />
-                <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource Accent}" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Foreground" Value="{DynamicResource Muted}" />
@@ -419,11 +498,11 @@
       <Setter Property="Padding" Value="10,8" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Row" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}" Margin="3,3,4,3">
+            <Border x:Name="Row" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8" Padding="{TemplateBinding Padding}" Margin="3,3,4,3">
               <Grid>
                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" Margin="0,0,18,0" />
                 <Path x:Name="SelectedMark" Data="M 0,4 L 4,8 L 11,0" Stroke="{DynamicResource Accent}" StrokeThickness="2"
@@ -433,13 +512,11 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}" />
-                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
                 <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
               </Trigger>
               <MultiTrigger>
                 <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions>
                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}" />
-                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
               </MultiTrigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Cursor" Value="Arrow" />
@@ -525,8 +602,8 @@
               <MultiTrigger>
                 <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions>
                 <Setter TargetName="CheckFrame" Property="Background" Value="{DynamicResource Hover}" />
-                <Setter TargetName="CheckFrame" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
-                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                <Setter TargetName="CheckFrame" Property="BorderBrush" Value="Transparent" />
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
               </MultiTrigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="CheckFrame" Property="Background" Value="{DynamicResource Pressed}" />
@@ -590,6 +667,103 @@
         </Trigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="TerminalEditorInput" TargetType="Control">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Control">
+            <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+        </Trigger>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+          <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SshConnectPillButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="10,2" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="12" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsConnected}" Value="True">
+          <Setter Property="Background" Value="{DynamicResource ReadySurface}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Foreground" Value="{DynamicResource Success}" />
+        </DataTrigger>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Hover}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CapsuleAccentButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource Selected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="17" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Hover}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Pressed}" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
+          <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+          <Setter Property="Cursor" Value="Arrow" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
   </Window.Resources>
   <Grid x:Name="LayoutRoot" Background="{DynamicResource CanvasSurface}">
     <Grid.RowDefinitions><RowDefinition Height="62" /><RowDefinition Height="*" /><RowDefinition Height="40" /></Grid.RowDefinitions>
@@ -607,28 +781,21 @@
         </StackPanel>
         <Border x:Name="ModeTabBar" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,-10" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="3" WindowChrome.IsHitTestVisibleInChrome="True">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <RadioButton x:Name="FlashModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}" IsChecked="True">
+            <RadioButton x:Name="FlashModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}" Height="36" Padding="16,0" FontSize="16" IsChecked="True">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Width="14" Height="11" Margin="0,0,7,0" Stretch="Uniform" VerticalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" Data="M 1,2 L 13,2 L 13,9 L 1,9 Z M 3.5,5.5 L 6.5,5.5 M 9.5,5.5 L 10.5,5.5" />
+                <Path Width="16" Height="13" Margin="0,0,7,0" Stretch="Uniform" VerticalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.4" Data="M 1,2 L 13,2 L 13,9 L 1,9 Z M 3.5,5.5 L 6.5,5.5 M 9.5,5.5 L 10.5,5.5" />
                 <TextBlock Text="刷机" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
-            <RadioButton x:Name="SshModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}">
+            <RadioButton x:Name="SshModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}" Height="36" Padding="16,0" FontSize="16">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Width="14" Height="11" Margin="0,0,7,0" Stretch="Uniform" VerticalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" Data="M 1,1 L 13,1 L 13,10 L 1,10 Z M 3.5,3.5 L 6,5.5 L 3.5,7.5 M 7,7.5 L 10,7.5" />
+                <Path Width="16" Height="13" Margin="0,0,7,0" Stretch="Uniform" VerticalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.4" Data="M 1,1 L 13,1 L 13,10 L 1,10 Z M 3.5,3.5 L 6,5.5 L 3.5,7.5 M 7,7.5 L 10,7.5" />
                 <TextBlock Text="SSH 连接" VerticalAlignment="Center" />
-              </StackPanel>
-            </RadioButton>
-            <RadioButton x:Name="PluginsModeTab" GroupName="AppMode" Style="{StaticResource ModeTab}">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path Width="14" Height="12" Margin="0,0,7,0" Stretch="Uniform" VerticalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.3" Data="M 1,3 L 7,1 L 13,3 L 13,9 L 7,11 L 1,9 Z M 1,3 L 7,5 L 13,3 M 7,5 L 7,11" />
-                <TextBlock Text="在线插件" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
           </StackPanel>
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-          <Button x:Name="TerminalToggleButton" Style="{StaticResource Quiet}" Content="内置终端" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" ToolTip="展开或收起内置 SSH 终端面板" />
           <Button x:Name="ThemeButton" Style="{StaticResource Quiet}" Content="主题 ▾" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" />
           <Button x:Name="AboutButton" Style="{StaticResource Quiet}" Content="关于" VerticalAlignment="Center" Padding="10,4" MinHeight="32" FontSize="13.5" Margin="0,0,8,0" />
           <Button x:Name="WinMinButton" Style="{StaticResource CaptionButton}" ToolTip="最小化">
@@ -645,8 +812,8 @@
     </Border>
 
     <Grid Grid.Row="1" Margin="28,21,28,13">
-      <Grid.ColumnDefinitions><ColumnDefinition x:Name="CatalogColumn" Width="380" /><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-      <Border Grid.Column="0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="15" Padding="16,16,12,10">
+      <Grid.ColumnDefinitions><ColumnDefinition x:Name="CatalogColumn" Width="380" /><ColumnDefinition x:Name="CatalogGapColumn" Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <Border x:Name="CatalogCard" Grid.Column="0" Background="{DynamicResource Workspace}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="15" Padding="16,16,12,10">
         <Grid x:Name="CatalogPane">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
           <TextBlock Text="设备目录" FontSize="20" Margin="1,0,0,13" />
@@ -718,86 +885,337 @@
             </DockPanel>
           </Border>
           <Grid x:Name="SshPane" Grid.Row="1" Visibility="Collapsed">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-              <StackPanel Margin="28,22,28,26" HorizontalAlignment="Stretch">
-                <TextBlock Text="SSH 快速连接" FontSize="26" FontWeight="SemiBold" />
-                <TextBlock Text="填入软路由管理地址与账号，一键调用系统终端（ssh.exe）连接。" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,6,0,16" />
-                <Grid Margin="0,0,0,12">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="2.5*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                  <StackPanel>
-                    <DockPanel Margin="0,0,0,5">
-                      <Button x:Name="SshFillGatewayButton" DockPanel.Dock="Right" Content="填入网关" Style="{StaticResource Quiet}" Padding="7,1" MinHeight="22" FontSize="12" ToolTip="读取当前活动网卡 IPv4 默认网关并填入（不静默覆盖）" />
-                      <TextBlock Text="主机 IP / 域名" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <TextBox x:Name="SshHost" Text="192.168.1.1" Style="{StaticResource InputField}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="2">
-                    <TextBlock Text="端口" Margin="0,0,0,5" VerticalAlignment="Center" MinHeight="22" />
-                    <TextBox x:Name="SshPort" Text="22" MaxLength="5" Style="{StaticResource InputField}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                  </StackPanel>
-                </Grid>
-                <TextBlock Text="用户名" Margin="0,0,0,5" />
-                <TextBox x:Name="SshUser" Text="root" Style="{StaticResource InputField}" Margin="0,0,0,14" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                <WrapPanel>
-                  <Button x:Name="SshConnectButton" Content="打开 SSH 终端" Style="{StaticResource Primary}" MinWidth="138" VerticalAlignment="Center" Margin="0,0,10,6" />
-                  <Button x:Name="SshCopyButton" Content="复制连接命令" VerticalAlignment="Center" Margin="0,0,0,6" />
-                </WrapPanel>
-                <TextBlock x:Name="SshFeedback" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="244" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="SshSidePanel" Grid.Column="0" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0" CornerRadius="14,0,0,14" Padding="12,14">
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="*" />
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <Border Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="16,14" Margin="0,18,0,0">
-                  <StackPanel>
-                    <TextBlock Text="开机后安全初始化（推荐用于 FanchmWrt 及未预置镜像）" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="写盘启动后使用上方 SSH 登录路由器，再粘贴下方生成的一键脚本执行。脚本内置单网口防失联、配置备份、HTTPS 证书校验、apk/opkg 自动识别与断网跳过保护。" Style="{StaticResource SecondaryText}" FontSize="13" TextWrapping="Wrap" Margin="0,5,0,12" />
-                    <Grid Margin="0,0,0,12">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="1.2*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="1*" /></Grid.ColumnDefinitions>
-                      <StackPanel>
-                        <TextBlock Text="可选：新 LAN 管理 IP（留空不修改）" FontSize="13" Margin="0,0,0,4" />
-                        <Grid>
-                          <TextBox x:Name="SshInitLanIp" Style="{StaticResource InputField}"
-                                   ToolTip="示例 192.168.8.1（留空则保持当前管理地址）" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                          <TextBlock x:Name="SshInitLanIpHint" Text="示例 192.168.8.1（留空不修改）"
-                                     Style="{StaticResource SecondaryText}" FontSize="13"
-                                     Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                      </StackPanel>
-                      <StackPanel Grid.Column="2">
-                        <TextBlock Text="连通性状态" FontSize="13" Margin="0,0,0,4" />
-                        <Button x:Name="SshProbeButton" Content="检测 SSH 连通性" MinHeight="36" />
-                      </StackPanel>
-                    </Grid>
-                    <CheckBox x:Name="SshInitEth0Wan" Content="默认 eth0 为 Wan 口（单网口设备自动跳过以防失联）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitHttps" Content="使用 https 访问后台（自动装证书并校验 443 后再开跳转）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitZhCn" Content="安装中文语言包（luci-i18n-base-zh-cn，自动适配 apk/opkg）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitTemp" Content="安装 CPU/GPU 温度监控（collectd-mod-thermal + statistics）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitExpand" Content="检测根分区空间并提示扩容（自动跳过已预扩容镜像）" Margin="0,0,0,6" />
-                    <CheckBox x:Name="SshInitOpenBox" Content="预检 Open-Box 环境（架构/内存/空间/端口冲突，不自动下载第三方包）" Margin="0,0,0,4" />
-                    <StackPanel x:Name="SshOpenBoxPortRow" Orientation="Horizontal" Margin="26,0,0,6" Visibility="Collapsed">
-                      <TextBlock Text="面板端口：" VerticalAlignment="Center" FontSize="13" />
-                      <TextBox x:Name="SshOpenBoxPort" Text="3036" Width="88" Style="{StaticResource InputField}" MinHeight="30" Padding="6,3"
-                               AutomationProperties.Name="SSH Open-Box 面板端口" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                      <TextBlock Text="（避开 22/80/443/9095/7853/7854/7891；默认 3036）" Style="{StaticResource SecondaryText}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
-                    </StackPanel>
-                    <CheckBox x:Name="SshInitOpenClash" Content="预检 OpenClash 环境（fw4/dnsmasq-full/架构/空间，不自动下载第三方包）" Margin="0,0,0,12" />
-                    <WrapPanel>
-                      <Button x:Name="SshAutoRunButton" Content="一键检测并自动执行" Style="{StaticResource Primary}" VerticalAlignment="Center" Margin="0,0,10,6"
-                              ToolTip="先检测连通性，再用 Base64 安全通道在终端中自动预检依赖/冲突并执行所选项（免手动粘贴）" />
-                      <Button x:Name="SshPreflightButton" Content="仅预检依赖与冲突" VerticalAlignment="Center" Margin="0,0,10,6" />
-                      <Button x:Name="SshCopyInitButton" Content="复制脚本" VerticalAlignment="Center" Margin="0,0,0,6" />
-                    </WrapPanel>
-                    <TextBlock x:Name="SshInitFeedback" Style="{StaticResource SecondaryText}" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,0" />
-                  </StackPanel>
-                </Border>
-                <Border x:Name="FirstBootUnavailablePane" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Inset}" Padding="14,10" Margin="0,12,0,0" Visibility="Collapsed">
-                  <DockPanel LastChildFill="True">
-                    <Button x:Name="GotoSshFromImage" DockPanel.Dock="Right" Content="前往 SSH 初始化 →" Style="{StaticResource Quiet}" Foreground="{DynamicResource Accent}" Padding="10,4" MinHeight="30" Margin="10,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="FirstBootUnavailableText" Style="{StaticResource SecondaryText}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"
-                               Text="当前镜像不在 25 份已测绘离线预设表内（常见于更新到新版固件或 FanchmWrt）。写盘启动后可前往「SSH 连接」自动执行安全初始化。" />
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                  </Grid.RowDefinitions>
+                  <TextBlock Text="SSH 设备" FontSize="17" FontWeight="SemiBold" Margin="4,0,0,8" />
+                  <Grid Grid.Row="1" Background="Transparent" x:Name="SshDeviceListHost">
+                    <ListBox x:Name="SshDeviceList" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <DockPanel LastChildFill="True" Margin="2,2">
+                            <Button DockPanel.Dock="Right" Content="{Binding ConnectButtonText}" Tag="{Binding Id}"
+                                    Style="{StaticResource SshConnectPillButton}"
+                                    VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="连接或断开此 SSH 设备" />
+                            <StackPanel VerticalAlignment="Center">
+                              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource Success}" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="{Binding ConnectedDotVisibility}" />
+                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                              <TextBlock Text="{Binding Host}" FontSize="11.5" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                            </StackPanel>
+                          </DockPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                      <ListBox.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem x:Name="SshMenuConnect" Header="连接" />
+                          <MenuItem x:Name="SshMenuEdit" Header="编辑设备…" />
+                          <MenuItem x:Name="SshMenuCopyIp" Header="复制 IP" />
+                          <Separator />
+                          <MenuItem x:Name="SshMenuDelete" Header="移除设备…" />
+                          <MenuItem x:Name="SshMenuAdd" Header="添加设备…" />
+                        </ContextMenu>
+                      </ListBox.ContextMenu>
+                    </ListBox>
+                    <TextBlock x:Name="SshDeviceEmptyHint" Text="双击空白处或点击「添加设备」" FontSize="12"
+                               Style="{StaticResource SecondaryText}" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Margin="10" />
+                  </Grid>
+                </Grid>
+
+                <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                  <DockPanel Margin="2,0,2,6">
+                    <Ellipse x:Name="SshSideStatusDot" DockPanel.Dock="Left" Width="8" Height="8" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock x:Name="SshSideStatusText" Text="未采样" FontSize="11.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" DockPanel.Dock="Right" />
+                    <Button x:Name="SshRefreshInfoButton" Content="刷新" Style="{StaticResource CapsuleAccentButton}" BorderThickness="0" BorderBrush="Transparent" Height="24" MinHeight="24" Padding="10,0" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" DockPanel.Dock="Right" ToolTip="刷新当前设备系统信息" />
+                    <TextBlock Text="系统信息" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                   </DockPanel>
+                  <Border x:Name="SshSysInfoCard" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="2,4" Margin="0,0,0,6">
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,4">
+                        <TextBlock Text="运行时间" FontSize="11.5" Foreground="{DynamicResource Muted}" DockPanel.Dock="Left" />
+                        <TextBlock x:Name="SshUptimeText" Text="—" FontSize="11.5" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                      <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="系统负载" FontSize="11.5" Foreground="{DynamicResource Muted}" DockPanel.Dock="Left" />
+                        <TextBlock x:Name="SshLoadText" Text="—" FontSize="11.5" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                      <DockPanel Margin="0,0,0,2">
+                        <TextBlock Text="CPU（开机均值）" FontSize="11.5" Foreground="{DynamicResource Muted}" DockPanel.Dock="Left" ToolTip="自路由器开机以来的平均 CPU 占用率（来自 /proc/stat）" />
+                        <TextBlock x:Name="SshCpuText" Text="—" FontSize="11.5" HorizontalAlignment="Right" />
+                      </DockPanel>
+                      <ProgressBar x:Name="SshCpuBar" Height="4" Minimum="0" Maximum="100" Value="0" Background="{DynamicResource Stroke}" Foreground="{DynamicResource Accent}" BorderThickness="0" Margin="0,0,0,6" />
+                      <DockPanel Margin="0,0,0,2">
+                        <TextBlock Text="内存" FontSize="11.5" Foreground="{DynamicResource Muted}" DockPanel.Dock="Left" />
+                        <TextBlock x:Name="SshMemText" Text="—" FontSize="11" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                      <ProgressBar x:Name="SshMemBar" Height="4" Minimum="0" Maximum="100" Value="0" Background="{DynamicResource Stroke}" Foreground="{DynamicResource Accent}" BorderThickness="0" Margin="0,0,0,6" />
+                      <DockPanel Margin="0,0,0,2">
+                        <TextBlock Text="交换空间" FontSize="11.5" Foreground="{DynamicResource Muted}" DockPanel.Dock="Left" />
+                        <TextBlock x:Name="SshSwapText" Text="未启用" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right" />
+                      </DockPanel>
+                      <ProgressBar x:Name="SshSwapBar" Height="4" Minimum="0" Maximum="100" Value="0" Background="{DynamicResource Stroke}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
+                    </StackPanel>
+                  </Border>
+                  <TextBlock x:Name="SshSysInfoHint" Text="登录成功后自动刷新；未配免密公钥也可在当前终端会话中自动采样。" FontSize="11" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="2,0,2,2" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="2">
+                  <Button x:Name="SshAddDeviceBtn" Content="+ 添加设备" Style="{StaticResource CapsuleAccentButton}" Height="38" MinHeight="38" Padding="12,0" FontSize="15.5" Margin="0,0,0,6" />
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="2,0,0,0">
+                    <Button x:Name="SshEditDeviceBtn" Content="编辑设备" Style="{StaticResource Quiet}" MinHeight="26" Padding="6,2" FontSize="12" Margin="0,0,2,0" />
+                    <Button x:Name="SshDeleteDeviceBtn" Content="移除" Style="{StaticResource Quiet}" MinHeight="26" Padding="6,2" FontSize="12" />
+                  </StackPanel>
+                </StackPanel>
+              </Grid>
+            </Border>
+
+            <Grid Grid.Column="1">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+              </Grid.RowDefinitions>
+              <Border Grid.Row="0" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="20,10">
+                <DockPanel LastChildFill="True">
+                  <Border x:Name="SshSubTabBar" DockPanel.Dock="Left" Background="{DynamicResource Inset}" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="SshSubTabConfig" GroupName="SshSubTab" Content="终端" Style="{StaticResource ModeTab}" FontSize="14.5" IsChecked="True" Margin="0,0,2,0" />
+                      <RadioButton x:Name="SshSubTabSnippets" GroupName="SshSubTab" Content="命令收藏" Style="{StaticResource ModeTab}" FontSize="14.5" Margin="0,0,2,0" />
+                      <RadioButton x:Name="SshSubTabPlugins" GroupName="SshSubTab" Content="在线插件" Style="{StaticResource ModeTab}" FontSize="14.5" />
+                    </StackPanel>
+                  </Border>
+                  <TextBlock x:Name="SshFeedback" Style="{StaticResource SecondaryText}" FontSize="12" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="Collapsed" />
+                </DockPanel>
+              </Border>
+
+              <Grid x:Name="SshConfigPane" Grid.Row="1">
+                <StackPanel Visibility="Collapsed">
+                  <TextBox x:Name="SshHost" Text="192.168.1.1" />
+                  <TextBox x:Name="SshPort" Text="22" />
+                  <TextBox x:Name="SshUser" Text="root" />
+                  <Button x:Name="SshFillGatewayButton" />
+                </StackPanel>
+
+                <StackPanel x:Name="SshNoDeviceState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                  <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource Inset}" HorizontalAlignment="Center" Margin="0,0,0,12">
+                    <Path Width="24" Height="20" Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.6" Data="M 1,1 L 19,1 L 19,14 L 1,14 Z M 5,5 L 8.5,7.5 L 5,10 M 10,10 L 14,10" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="选择或添加一台设备，开始 SSH 会话" FontSize="15.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                  <TextBlock Text="双击左侧设备即可连接；初始化脚本与快捷命令位于下方终端栏。" FontSize="12.5" Style="{StaticResource SecondaryText}" HorizontalAlignment="Center" Margin="0,6,0,14" />
+                  <Button x:Name="SshEmptyAddBtn" Content="+ 添加 SSH 设备" Style="{StaticResource Primary}" MinWidth="148" HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <Grid x:Name="SshActiveDevicePanel" Visibility="Collapsed" Margin="18,6,18,12">
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                  </Grid.RowDefinitions>
+
+                  <StackPanel Grid.Row="0" Margin="0">
+                    <StackPanel Visibility="Collapsed">
+                      <Button x:Name="SshConnectButton" />
+                      <Button x:Name="SshProbeButton" />
+                      <Button x:Name="SshCopyButton" />
+                      <Button x:Name="SshEditActiveDeviceBtn" />
+                      <TextBlock x:Name="SshActiveDeviceName" />
+                      <TextBlock x:Name="SshActiveDeviceEndpoint" />
+                    </StackPanel>
+                    <Border x:Name="FirstBootUnavailablePane" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Inset}" Padding="12,8" Margin="0,6,0,0" Visibility="Collapsed">
+                      <DockPanel LastChildFill="True">
+                        <Button x:Name="GotoSshFromImage" DockPanel.Dock="Right" Content="打开初始化脚本 →" Style="{StaticResource Quiet}" Foreground="{DynamicResource Accent}" Padding="8,2" MinHeight="28" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="FirstBootUnavailableText" Style="{StaticResource SecondaryText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Text="当前镜像不在离线预设表内。连接 SSH 后可点「初始化脚本」安全配置。" />
+                      </DockPanel>
+                    </Border>
+                  </StackPanel>
+
+                  <Border x:Name="TerminalDrawer" Grid.Row="1" Visibility="Visible" Background="Transparent">
+                    <Grid>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="120" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="162" MinHeight="152" MaxHeight="260" />
+                      </Grid.RowDefinitions>
+
+                      <Grid Grid.Row="0">
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto" />
+                          <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="2,0,2,6">
+                          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="TerminalCopyLogButton" Content="复制输出" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
+                            <Button x:Name="TerminalClearLogButton" Content="清空" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" />
+                          </StackPanel>
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="TerminalStatusDot" Width="8" Height="8" Fill="{DynamicResource Muted}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TerminalTitle" Text="会话输出" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="TerminalConnStateText" Text="未连接" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" />
+                          </StackPanel>
+                        </DockPanel>
+                        <Border Grid.Row="1" Background="{DynamicResource EditorSurface}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="10" Padding="4">
+                          <RichTextBox x:Name="TerminalOutput" IsReadOnly="True" IsDocumentEnabled="False"
+                                       Background="Transparent" Foreground="{DynamicResource Ink}"
+                                       BorderThickness="0" Padding="10,8"
+                                       FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
+                                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                       TextOptions.TextFormattingMode="Ideal" FocusVisualStyle="{x:Null}">
+                            <RichTextBox.Resources>
+                              <Style TargetType="Paragraph">
+                                <Setter Property="Margin" Value="0,1,0,1" />
+                                <Setter Property="LineHeight" Value="18" />
+                              </Style>
+                            </RichTextBox.Resources>
+                            <FlowDocument x:Name="TerminalDocument" PagePadding="0" />
+                          </RichTextBox>
+                        </Border>
+                      </Grid>
+
+                      <GridSplitter Grid.Row="1" Height="4" Width="44" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Background="{DynamicResource HoverStroke}" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Cursor="SizeNS" />
+
+                      <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto" />
+                          <RowDefinition Height="Auto" />
+                          <RowDefinition Height="*" />
+                          <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <DockPanel x:Name="TerminalHintRow" Grid.Row="0" LastChildFill="True" Margin="2,0,2,5" Visibility="Collapsed">
+                          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="TerminalSendYesButton" Content="输入 yes" Style="{StaticResource Quiet}" MinHeight="24" Padding="8,1" FontSize="12" Margin="4,0,0,0" Visibility="Collapsed" />
+                          </StackPanel>
+                          <TextBlock x:Name="TerminalHintText" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="1" Margin="2,0,2,6">
+                          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="TerminalInitScriptButton" Content="初始化脚本" Background="{DynamicResource Selected}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" MinHeight="28" Padding="11,3" FontSize="13" Margin="0,0,6,0"
+                                    ToolTip="打开开机后安全初始化选项（一键执行 / 仅预检 / 复制脚本）" />
+                            <Button x:Name="TerminalQuickCmdButton" Content="快捷命令 ▾" Background="{DynamicResource Inset}" MinHeight="28" Padding="9,3" FontSize="12" Margin="0,0,6,0"
+                                    ToolTip="打开快捷命令与已收藏命令菜单" />
+                            <Button x:Name="TerminalClearInputButton" Content="清除" Style="{StaticResource Quiet}" MinHeight="28" Padding="9,3" FontSize="12" IsEnabled="False"
+                                    ToolTip="清空命令编辑框" />
+                            <Popup x:Name="TerminalQuickCmdPopup" PlacementTarget="{Binding ElementName=TerminalQuickCmdButton}" Placement="Top" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                              <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource SelectedStroke}" BorderThickness="1" CornerRadius="10" Padding="6" MinWidth="220" MaxWidth="340" Margin="0,0,0,6">
+                                <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                  <StackPanel x:Name="TerminalQuickCmdPanel" />
+                                </ScrollViewer>
+                              </Border>
+                            </Popup>
+                          </StackPanel>
+                          <TextBlock Text="命令编辑" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Grid Grid.Row="2" MinHeight="48" ClipToBounds="True">
+                          <TextBox x:Name="TerminalInputBox" Style="{StaticResource TerminalEditorInput}" MinHeight="48" Padding="10,8" FontSize="13"
+                                   TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                   VerticalAlignment="Stretch" VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas, Courier New"
+                                   ToolTip="Enter 发送，Shift+Enter 换行，Ctrl+Enter 执行" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <PasswordBox x:Name="TerminalPasswordBox" Style="{StaticResource TerminalEditorInput}" Height="36" MinHeight="36" MaxHeight="36" Padding="10,0,54,0" FontSize="13"
+                                       VerticalAlignment="Top" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New" Visibility="Collapsed"
+                                       ToolTip="输入 SSH 密码（不显示明文、不落盘），按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <TextBox x:Name="TerminalPasswordPlainBox" Style="{StaticResource TerminalEditorInput}" Height="36" MinHeight="36" MaxHeight="36" Padding="10,0,54,0" FontSize="13"
+                                   VerticalAlignment="Top" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New" Visibility="Collapsed"
+                                   ToolTip="输入 SSH 密码（当前明文显示，不落盘），按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
+                          <Button x:Name="TerminalMaskToggleButton" Content="显示" Style="{StaticResource Quiet}" Height="28" MinHeight="28" Padding="8,0" FontSize="11.5"
+                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,5,0" Visibility="Collapsed"
+                                  ToolTip="切换显示/隐藏密码明文" />
+                          <TextBlock x:Name="TerminalInputHint" Text="Enter 发送 · Shift+Enter 换行 · Ctrl+Enter 执行"
+                                     Style="{StaticResource SecondaryText}" FontFamily="{DynamicResource UiTypeface}" FontSize="12.5"
+                                     Margin="12,9,58,0" VerticalAlignment="Top" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <DockPanel Grid.Row="3" Margin="2,7,2,0">
+                          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="TerminalStopButton" Content="停止会话" Style="{StaticResource Quiet}" MinHeight="30" Padding="10,3" FontSize="12" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <Button x:Name="TerminalCtrlCButton" Content="中断" Background="{DynamicResource Inset}" MinHeight="30" Padding="12,3" FontSize="12.5" Margin="0,0,6,0"
+                                    ToolTip="向远端发送中断信号 (Ctrl+C)" />
+                            <Button x:Name="TerminalEnterButton" Content="回车" Style="{StaticResource Quiet}" MinHeight="30" Padding="10,3" FontSize="12" Margin="0,0,6,0"
+                                    ToolTip="向远端发送回车确认" />
+                            <Button x:Name="TerminalSendButton" Content="执行" Style="{StaticResource Primary}" MinHeight="30" MinWidth="68" Padding="14,3" FontSize="12.5" />
+                          </StackPanel>
+                          <TextBlock Text="Enter 发送 · Shift+Enter 换行 · Ctrl+Enter 执行" FontSize="11.5" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" />
+                        </DockPanel>
+                      </Grid>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Grid>
+
+              <Grid x:Name="SshSnippetsPane" Grid.Row="1" Visibility="Collapsed" Margin="20,16,20,18">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="178" />
+                  <ColumnDefinition Width="14" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="{DynamicResource Inset}" CornerRadius="10" Padding="10">
+                  <Grid>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" />
+                      <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="收藏文件夹" FontSize="14" FontWeight="SemiBold" Margin="2,0,0,8" />
+                    <ListBox x:Name="SnippetFolderList" Grid.Row="1" Background="Transparent" BorderThickness="0" DisplayMemberPath="Name" />
+                    <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                      <Button x:Name="SnippetAddFolderBtn" Content="+ 新建文件夹" MinHeight="30" Padding="8,3" FontSize="12.5" Margin="0,0,0,4" />
+                      <StackPanel Orientation="Horizontal">
+                        <Button x:Name="SnippetRenameFolderBtn" Content="重命名" Style="{StaticResource Quiet}" MinHeight="28" Padding="8,2" FontSize="12" Margin="0,0,4,0" />
+                        <Button x:Name="SnippetDelFolderBtn" Content="删除" Style="{StaticResource Quiet}" MinHeight="28" Padding="8,2" FontSize="12" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
                 </Border>
-              </StackPanel>
-            </ScrollViewer>
-          </Grid>
-          <Grid x:Name="PluginsPane" Grid.Row="1" Visibility="Collapsed" Margin="24,18,24,18">
+                <Border Grid.Column="2" Background="{DynamicResource Inset}" CornerRadius="10" Padding="12">
+                  <Grid>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" />
+                      <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="SnippetImportBtn" Content="导入…" Style="{StaticResource Quiet}" MinHeight="30" Padding="9,3" FontSize="12.5" Margin="0,0,4,0" />
+                        <Button x:Name="SnippetExportBtn" Content="导出…" Style="{StaticResource Quiet}" MinHeight="30" Padding="9,3" FontSize="12.5" Margin="0,0,6,0" />
+                        <Button x:Name="SnippetAddBtn" Content="添加命令" Style="{StaticResource Primary}" MinHeight="30" Padding="12,3" FontSize="12.5" />
+                      </StackPanel>
+                      <TextBlock Text="收藏命令" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ListBox x:Name="SnippetList" Grid.Row="1" Background="Transparent" BorderThickness="0">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="2,2">
+                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Command}" FontSize="11.5" Style="{StaticResource SecondaryText}" FontFamily="Cascadia Mono, Consolas, Courier New" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                    <DockPanel Grid.Row="2" Margin="0,10,0,0">
+                      <Button x:Name="SnippetSendBtn" DockPanel.Dock="Right" Content="填入终端" Style="{StaticResource Primary}" MinHeight="32" Padding="14,4" FontSize="12.5" />
+                      <StackPanel Orientation="Horizontal">
+                        <Button x:Name="SnippetEditBtn" Content="编辑" Style="{StaticResource Quiet}" MinHeight="30" Padding="9,3" FontSize="12.5" Margin="0,0,4,0" />
+                        <Button x:Name="SnippetDelBtn" Content="删除" Style="{StaticResource Quiet}" MinHeight="30" Padding="9,3" FontSize="12.5" />
+                      </StackPanel>
+                    </DockPanel>
+                  </Grid>
+                </Border>
+              </Grid>
+          <Grid x:Name="PluginsPane" Grid.Row="1" Visibility="Collapsed" Margin="20,14,20,16">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
@@ -805,11 +1223,7 @@
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel Grid.Row="0" Margin="0,0,0,10">
-              <DockPanel LastChildFill="True">
-                <Button x:Name="PluginProbeButton" DockPanel.Dock="Right" Content="终端探测环境" ToolTip="连接真实路由器，查看 apk/opkg、CPU 架构、系统版本、剩余空间、内存、年份与中文界面（不改动配置，与已勾选插件无关）" MinHeight="34" Padding="12,4" Margin="10,0,0,0" />
-                <TextBlock Text="在线插件" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </DockPanel>
-              <Border Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="8,6" Margin="0,7,0,8">
+              <Border Visibility="Collapsed" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="8,6" Margin="0,7,0,8">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -836,133 +1250,151 @@
                           ToolTip="快速检测当前 SSH 端口是否可达" />
                 </Grid>
               </Border>
-              <Border Style="{StaticResource SearchField}" CornerRadius="8" BorderThickness="1" Height="40">
-                <Grid Margin="10,0,8,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="22" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+              <Border Background="{DynamicResource EditorSurface}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8" Height="40">
+                <Grid Margin="10,0,5,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="22" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                   <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource Muted}" StrokeThickness="1.6"
                         VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"
                         Data="M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 11,11 L 16,16" />
                   <TextBox x:Name="PluginSearchBox" Grid.Column="1" Background="Transparent" Foreground="{DynamicResource Ink}"
                            CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}"
-                           BorderThickness="0" Padding="0" FontSize="14" VerticalContentAlignment="Center"
+                           BorderThickness="0" Padding="0" Margin="0,0,4,0" FontSize="14" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
                            ToolTip="搜索中文名、包名或别名（如 alist、adg、ddns、frp、smb）" />
                   <TextBlock x:Name="PluginSearchHint" Grid.Column="1" Text="搜索中文名、包名或别名（如 alist、adg、ddns、frp、smb）"
                              Style="{StaticResource SecondaryText}" FontSize="13.5"
                              VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                  <Button x:Name="PluginClearSearch" Grid.Column="2" Content="清除" Style="{StaticResource SearchClearButton}"
+                          Visibility="Collapsed" Margin="2,0,2,0" ToolTip="清空插件搜索关键词" />
                 </Grid>
               </Border>
             </StackPanel>
 
             <Border Grid.Row="1" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="9" Padding="3" Margin="0,0,0,8">
-              <WrapPanel x:Name="PluginCategoryBar" />
+              <DockPanel LastChildFill="True">
+                <Button x:Name="PluginSourceFilterButton" DockPanel.Dock="Right" Content="来源：全部 ▾"
+                        Style="{StaticResource Quiet}" Padding="10,4" MinHeight="28" FontSize="12.5"
+                        Margin="6,0,2,0" VerticalAlignment="Center"
+                        ToolTip="按软件源筛选列表（不影响已勾选的插件）" />
+                <WrapPanel x:Name="PluginCategoryBar" />
+              </DockPanel>
             </Border>
 
             <Border Grid.Row="2" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="4">
-              <ListBox x:Name="PluginList" Background="Transparent" BorderThickness="0"
-                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                       ScrollViewer.CanContentScroll="False"
-                       VirtualizingStackPanel.IsVirtualizing="False">
-                <ListBox.Resources>
-                  <BooleanToVisibilityConverter x:Key="PluginBoolToVis" />
-                </ListBox.Resources>
-                <ListBox.ItemContainerStyle>
-                  <Style TargetType="ListBoxItem">
-                    <Setter Property="Focusable" Value="False" />
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                    <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="2,2,4,2" />
-                    <Setter Property="Background" Value="Transparent" />
-                    <Setter Property="Template">
-                      <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                          <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
-                        </ControlTemplate>
-                      </Setter.Value>
-                    </Setter>
-                  </Style>
-                </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" Tag="{Binding Entry.id}"
-                              Cursor="Hand" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                              ToolTip="{Binding ToolTipText}">
-                      <CheckBox.Template>
-                        <ControlTemplate TargetType="CheckBox">
-                          <Border x:Name="RowCard" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="10,8">
-                            <DockPanel LastChildFill="True">
-                              <Border x:Name="SingleBox" DockPanel.Dock="Left" Width="18" Height="18" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource ControlStroke}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0" VerticalAlignment="Center">
-                                <Path x:Name="BoxTick" Data="M 3.5,8 L 6.5,11 L 12.5,4.5" Stroke="{DynamicResource OnAccent}" StrokeThickness="1.8" Visibility="Collapsed" />
-                              </Border>
-                              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                                <Border Background="{DynamicResource Pressed}" BorderBrush="{DynamicResource Error}" BorderThickness="1" CornerRadius="6" Padding="6,2" Margin="0,0,6,0"
-                                        Visibility="{Binding HasConflictHint, Converter={StaticResource PluginBoolToVis}}">
-                                  <TextBlock Text="{Binding ConflictBadgeText}" FontSize="11.5" Foreground="{DynamicResource Error}" />
+              <Grid>
+                <ListBox x:Name="PluginList" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.CanContentScroll="False"
+                         VirtualizingStackPanel.IsVirtualizing="False">
+                  <ListBox.Resources>
+                    <BooleanToVisibilityConverter x:Key="PluginBoolToVis" />
+                  </ListBox.Resources>
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                      <Setter Property="Focusable" Value="False" />
+                      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                      <Setter Property="Padding" Value="0" />
+                      <Setter Property="Margin" Value="2,2,4,2" />
+                      <Setter Property="Background" Value="Transparent" />
+                      <Setter Property="Template">
+                        <Setter.Value>
+                          <ControlTemplate TargetType="ListBoxItem">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                          </ControlTemplate>
+                        </Setter.Value>
+                      </Setter>
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <CheckBox IsChecked="{Binding IsSelected, Mode=OneWay}" Tag="{Binding Entry.id}"
+                                Cursor="Hand" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                ToolTip="{Binding ToolTipText}">
+                        <CheckBox.Template>
+                          <ControlTemplate TargetType="CheckBox">
+                            <Border x:Name="RowCard" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8" Padding="10,8">
+                              <DockPanel LastChildFill="True">
+                                <Border x:Name="SingleBox" DockPanel.Dock="Left" Width="18" Height="18" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource ControlStroke}" BorderThickness="1" CornerRadius="4" Margin="0,0,10,0" VerticalAlignment="Center">
+                                  <Path x:Name="BoxTick" Data="M 3.5,8 L 6.5,11 L 12.5,4.5" Stroke="{DynamicResource OnAccent}" StrokeThickness="1.8" Visibility="Collapsed" />
                                 </Border>
-                                <Border x:Name="SourceBadge" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="6" Padding="7,2">
-                                  <TextBlock x:Name="SourceBadgeText" Text="{Binding BadgeText}" FontSize="11.5" Foreground="{DynamicResource Muted}" />
-                                </Border>
-                              </StackPanel>
-                              <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding DisplayTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding DisplayDesc}" FontSize="12" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
-                              </StackPanel>
-                            </DockPanel>
-                          </Border>
-                          <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding BadgeKind}" Value="high">
-                              <Setter TargetName="SourceBadge" Property="Background" Value="{DynamicResource Pressed}" />
-                              <Setter TargetName="SourceBadge" Property="BorderBrush" Value="{DynamicResource Error}" />
-                              <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Error}" />
-                              <Setter TargetName="SourceBadgeText" Property="FontWeight" Value="SemiBold" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding BadgeKind}" Value="builtin">
-                              <Setter TargetName="SourceBadge" Property="Background" Value="{DynamicResource Selected}" />
-                              <Setter TargetName="SourceBadge" Property="BorderBrush" Value="{DynamicResource Accent}" />
-                              <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Accent}" />
-                              <Setter TargetName="SourceBadgeText" Property="FontWeight" Value="SemiBold" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding BadgeKind}" Value="third_party">
-                              <Setter TargetName="SourceBadge" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
-                              <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Ink}" />
-                            </DataTrigger>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                  <Border Background="{DynamicResource Pressed}" BorderBrush="{DynamicResource Error}" BorderThickness="1" CornerRadius="6" Padding="6,2" Margin="0,0,6,0"
+                                          Visibility="{Binding HasConflictHint, Converter={StaticResource PluginBoolToVis}}">
+                                    <TextBlock Text="{Binding ConflictBadgeText}" FontSize="11.5" Foreground="{DynamicResource Error}" />
+                                  </Border>
+                                  <Border x:Name="SourceBadge" Background="{DynamicResource Panel}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="6" Padding="8,2">
+                                    <TextBlock x:Name="SourceBadgeText" Text="{Binding BadgeText}" FontSize="11.5" Foreground="{DynamicResource Muted}" />
+                                  </Border>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding DisplayTitle}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding DisplayDesc}" FontSize="12" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                                </StackPanel>
+                              </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <DataTrigger Binding="{Binding BadgeKind}" Value="high">
+                                <Setter TargetName="SourceBadge" Property="Background" Value="{DynamicResource Pressed}" />
+                                <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Error}" />
+                                <Setter TargetName="SourceBadgeText" Property="FontWeight" Value="SemiBold" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding BadgeKind}" Value="builtin">
+                                <Setter TargetName="SourceBadge" Property="Background" Value="{DynamicResource Selected}" />
+                                <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="SourceBadgeText" Property="FontWeight" Value="SemiBold" />
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding BadgeKind}" Value="third_party">
+                                <Setter TargetName="SourceBadge" Property="Background" Value="{DynamicResource Selected}" />
+                                <Setter TargetName="SourceBadgeText" Property="Foreground" Value="{DynamicResource Ink}" />
+                              </DataTrigger>
                             <Trigger Property="IsChecked" Value="True">
                               <Setter TargetName="RowCard" Property="Background" Value="{DynamicResource Selected}" />
-                              <Setter TargetName="RowCard" Property="BorderBrush" Value="{DynamicResource SelectedStroke}" />
+                              <Setter TargetName="RowCard" Property="BorderBrush" Value="Transparent" />
                               <Setter TargetName="SingleBox" Property="Background" Value="{DynamicResource Accent}" />
                               <Setter TargetName="SingleBox" Property="BorderBrush" Value="{DynamicResource Accent}" />
                               <Setter TargetName="BoxTick" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                               <Setter TargetName="RowCard" Property="Background" Value="{DynamicResource Hover}" />
-                              <Setter TargetName="RowCard" Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
-                              <Setter TargetName="SingleBox" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                              <Setter TargetName="RowCard" Property="BorderBrush" Value="Transparent" />
+                              <Setter TargetName="SingleBox" Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
                             </Trigger>
                           </ControlTemplate.Triggers>
                         </ControlTemplate>
                       </CheckBox.Template>
                     </CheckBox>
                   </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="PluginEmptyText" Visibility="Collapsed" FontSize="13"
+                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" />
+              </Grid>
             </Border>
 
             <Border Grid.Row="3" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,10,0,0">
               <StackPanel>
                 <DockPanel LastChildFill="True" Margin="0,0,0,8">
                   <TextBlock DockPanel.Dock="Left" Text="自定义包名（空格分隔）：" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
-                  <Grid>
-                    <TextBox x:Name="PluginCustomBox" Style="{StaticResource InputField}" MinHeight="32" Padding="8,4"
-                             ToolTip="可选：填写目录外的包名，多个用空格分隔（仅允许字母/数字/._+-）"
-                             CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                    <TextBlock x:Name="PluginCustomHint" Text="可选，如 htop curl iperf3（多个用空格分隔）"
-                               Style="{StaticResource SecondaryText}" FontSize="12.5"
-                               Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                  </Grid>
+                  <Border Background="{DynamicResource EditorSurface}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8" Height="34">
+                    <Grid Margin="10,0,4,0">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBox x:Name="PluginCustomBox" Grid.Column="0" Background="Transparent" Foreground="{DynamicResource Ink}"
+                               CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}"
+                               BorderThickness="0" Padding="0" FontSize="13" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
+                               ToolTip="可选：填写目录外的包名，多个用空格分隔（仅允许字母/数字/._+-）" />
+                      <TextBlock x:Name="PluginCustomHint" Grid.Column="0" Text="可选，如 htop curl iperf3（多个用空格分隔）"
+                                 Style="{StaticResource SecondaryText}" FontSize="12.5"
+                                 VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                      <Button x:Name="PluginCustomClear" Grid.Column="1" Content="清除" Style="{StaticResource SearchClearButton}"
+                              Height="26" MinHeight="26" Padding="8,0" Margin="4,0,0,0" Visibility="Collapsed" ToolTip="清空自定义包名" />
+                    </Grid>
+                  </Border>
                 </DockPanel>
                 <WrapPanel>
                   <Button x:Name="PluginInstallButton" Content="终端一键安装 (0)" Style="{StaticResource Primary}" MinWidth="154" VerticalAlignment="Center" Margin="0,0,8,4" />
                   <Button x:Name="PluginPreflightButton" Content="仅预检冲突与空间" ToolTip="本地离线检查当前已勾选插件清单：汇总官方源/第三方源/内置/高危数量、互斥冲突与预估空间（不连接路由器）" VerticalAlignment="Center" Margin="0,0,8,4" />
                   <Button x:Name="PluginCopyButton" Content="复制安装脚本" VerticalAlignment="Center" Margin="0,0,8,4" />
+                  <Button x:Name="PluginProbeButton" Content="探测环境" Style="{StaticResource Quiet}" ToolTip="只读连接路由器，查看 apk/opkg、CPU 架构、系统版本、剩余空间与内存（不改动配置）" VerticalAlignment="Center" Margin="0,0,6,4" />
                   <Button x:Name="PluginClearButton" Content="清空已选" Style="{StaticResource Quiet}" VerticalAlignment="Center" Margin="0,0,0,4" />
                 </WrapPanel>
                 <TextBlock x:Name="PluginFeedback" Style="{StaticResource SecondaryText}" FontSize="12.5"
@@ -970,6 +1402,8 @@
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
               </StackPanel>
             </Border>
+          </Grid>
+            </Grid>
           </Grid>
           <Grid x:Name="Welcome" Grid.Row="1" Margin="25">
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
@@ -1198,82 +1632,6 @@
             </Border>
           </Grid>
 
-          <Border x:Name="TerminalDrawer" Grid.Row="2" Visibility="Collapsed" Height="260"
-                  Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <Border Grid.Row="0" Background="{DynamicResource Inset}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="14,6">
-                <DockPanel LastChildFill="True">
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="TerminalCopyLogButton" Content="复制日志" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
-                    <Button x:Name="TerminalClearLogButton" Content="清空" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
-                    <Button x:Name="TerminalExpandButton" Content="加高" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" />
-                    <Button x:Name="TerminalStopButton" Content="停止" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" Margin="0,0,2,0" Visibility="Collapsed" />
-                    <Button x:Name="TerminalCloseButton" Content="收起" Style="{StaticResource Quiet}" MinHeight="26" Padding="8,2" FontSize="12" />
-                  </StackPanel>
-                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse x:Name="TerminalStatusDot" Width="8" Height="8" Fill="{DynamicResource Muted}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="TerminalTitle" Text="内置 SSH 终端（ConPTY）" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-              <RichTextBox x:Name="TerminalOutput" Grid.Row="1" IsReadOnly="True" IsDocumentEnabled="False"
-                           Background="{DynamicResource Inset}" Foreground="{DynamicResource Ink}"
-                           BorderThickness="0" Padding="12,8"
-                           FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
-                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                           TextOptions.TextFormattingMode="Ideal" FocusVisualStyle="{x:Null}">
-                <RichTextBox.Resources>
-                  <Style TargetType="Paragraph">
-                    <Setter Property="Margin" Value="0,1,0,1" />
-                    <Setter Property="LineHeight" Value="18" />
-                  </Style>
-                </RichTextBox.Resources>
-                <FlowDocument x:Name="TerminalDocument" PagePadding="0" />
-              </RichTextBox>
-              <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="10,7" CornerRadius="0,0,14,14">
-                <StackPanel>
-                  <DockPanel x:Name="TerminalHintRow" LastChildFill="True" Margin="0,0,0,6" Visibility="Collapsed">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                      <Button x:Name="TerminalSendYesButton" Content="输入 yes" Style="{StaticResource Quiet}" MinHeight="24" Padding="8,1" FontSize="12" Margin="4,0,0,0" Visibility="Collapsed" />
-                    </StackPanel>
-                    <TextBlock x:Name="TerminalHintText" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                  </DockPanel>
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid Grid.Column="0" Height="34" VerticalAlignment="Center">
-                      <TextBox x:Name="TerminalInputBox" Style="{StaticResource InputField}" Height="34" MinHeight="34" MaxHeight="34" Padding="8,0" FontSize="13"
-                               VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New"
-                               ToolTip="输入命令或回答，按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                      <PasswordBox x:Name="TerminalPasswordBox" Style="{StaticResource InputField}" Height="34" MinHeight="34" MaxHeight="34" Padding="8,0" FontSize="13"
-                                   VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas, Courier New" Visibility="Collapsed"
-                                   ToolTip="输入 SSH 密码（不显示明文、不落盘），按回车发送" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                      <TextBlock x:Name="TerminalInputHint" Text="输入命令或回答，按回车发送（如 yes）"
-                                 Style="{StaticResource SecondaryText}" FontFamily="{DynamicResource UiTypeface}" FontSize="12.5"
-                                 Margin="10,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                    </Grid>
-                    <Button x:Name="TerminalMaskToggleButton" Grid.Column="1" Content="隐藏" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"
-                            ToolTip="隐藏输入内容（切换为密码掩码）" />
-                    <Button x:Name="TerminalCtrlCButton" Grid.Column="2" Content="Ctrl+C" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="4,0,0,0" VerticalAlignment="Center"
-                            ToolTip="向远端发送中断信号 (Ctrl+C)" />
-                    <Button x:Name="TerminalEnterButton" Grid.Column="3" Content="回车" Style="{StaticResource Quiet}" Height="34" MinHeight="34" Padding="8,0" FontSize="12" Margin="4,0,0,0" VerticalAlignment="Center"
-                            ToolTip="向远端发送回车确认" />
-                    <Button x:Name="TerminalSendButton" Grid.Column="4" Content="发送" Style="{StaticResource Primary}" Height="34" MinHeight="34" MinWidth="64" Padding="12,0" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" />
-                  </Grid>
-                </StackPanel>
-              </Border>
-            </Grid>
-          </Border>
         </Grid>
       </Border>
     </Grid>

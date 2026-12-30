@@ -28,11 +28,11 @@ try {
 finally { $resources.Dispose() }
 $framework = Split-Path -Parent $compiler
 $wpf = Join-Path $framework 'WPF'
-$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'PluginCatalog.cs', 'ConPtyTerminal.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
+$sources = @('FirmwareCatalog.cs', 'FirmwareFiles.cs', 'FirstBoot.cs', 'PluginCatalog.cs', 'ConPtyTerminal.cs', 'QkaAutomationScripts.cs', 'InstallerWindow.cs', 'RawMedia.cs', 'WindowsMedia.cs') |
     ForEach-Object { Join-Path $root "desktop/$_" }
 $compilerArgs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     "/reference:$wpf\PresentationFramework.dll", "/reference:$wpf\PresentationCore.dll", "/reference:$wpf\WindowsBase.dll",
-    "/reference:$framework\System.Xaml.dll", '/reference:System.Net.Http.dll',
+    "/reference:$framework\System.Xaml.dll", '/reference:System.Net.Http.dll', '/reference:System.Security.dll',
     '/reference:System.Web.Extensions.dll', '/reference:System.Management.dll', "/out:$staged", "/win32manifest:$manifest", "/win32icon:$icon",
     "/resource:$layout,InstallerLayout", "/resource:$catalog,FirmwareCatalog",
     "/resource:$overlay,FirstBootOverlay", "/resource:$presets,FirstBootProfiles", "/resource:$pluginCatalog,PluginCatalog", "/resource:$pluginRunner,OnlinePluginsRunner", "/resource:$logo,InstallerLogo",

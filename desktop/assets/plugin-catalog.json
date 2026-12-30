@@ -1480,20 +1480,24 @@
     {
       "id": "luci-app-oaf",
       "name": "应用过滤",
-      "desc": "识别并管控抖音/游戏等应用流量",
+      "desc": "识别并管控抖音/游戏等应用流量（OpenAppFilter）",
       "category": "control_hw",
       "sourceType": "third_party",
       "aliases": [
         "oaf",
+        "openappfilter",
+        "appfilter",
+        "luci-app-appfilter",
+        "dpi",
         "应用过滤",
         "家长"
       ],
       "zhPkg": "luci-i18n-oaf-zh-cn",
       "conflicts": [],
-      "minOverlayMb": 2,
+      "minOverlayMb": 6,
       "archFilter": "all",
       "riskLevel": "warn",
-      "notes": "强依赖专用内核模块 kmod-oaf，通常需固件预编译"
+      "notes": "强依赖内核模块 kmod-oaf：OpenWrt 官方版须严格匹配系统版本/架构/内核版本（支持 Windows 端下载校验后推送安装）；ImmortalWrt 源内主包名为 luci-app-appfilter；FanchmWrt 已内置；需关闭防火墙软/硬件加速，与 mwan3/AdGuardHome/QoS 等 nf_conn mark 插件可能冲突。"
     },
     {
       "id": "luci-app-wifischedule",

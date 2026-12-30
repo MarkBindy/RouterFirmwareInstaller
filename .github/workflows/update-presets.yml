@@ -22,12 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
     steps:
-      - name: Checkout
+      - name: Checkout (read-only, no persisted credentials)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Install image tools
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_presets }}
@@ -94,6 +94,9 @@ jobs:
           sys.path.insert(0, 'desktop/assets')
           import generate_presets as gp
 
+          MAX_IMAGE_BYTES = 2 * 1024 * 1024 * 1024
+          MAX_TOTAL_BYTES = 6 * 1024 * 1024 * 1024
+
           catalog = json.loads(Path('web/catalog.json').read_text(encoding='utf-8'))
           out_dir = Path('/tmp/rfi-images')
           tasks = []
@@ -104,7 +107,7 @@ jobs:
               tasks.append((family, image['name'], url, dest, expected_sha))
 
           use_aria2 = shutil.which('aria2c') is not None
-          print(f'Queued {len(tasks)} images (workers=3, aria2c={use_aria2}, split=4)', flush=True)
+          print(f'Queued {len(tasks)} images (workers=3, aria2c={use_aria2}, split=4, max_image=2GiB, max_total=6GiB)', flush=True)
 
           def sha256_file(path):
               with path.open('rb') as f:
@@ -121,9 +124,13 @@ jobs:
               if part.exists():
                   part.unlink()
               req = urllib.request.Request(url, headers={'User-Agent': 'RouterFirmwareInstaller/1.0'})
+              downloaded = 0
               try:
                   with urllib.request.urlopen(req, timeout=180) as resp, part.open('wb') as f:
                       while chunk := resp.read(1024 * 1024):
+                          downloaded += len(chunk)
+                          if downloaded > MAX_IMAGE_BYTES:
+                              raise ValueError(f'{dest.name}: exceeded per-image download limit ({MAX_IMAGE_BYTES} bytes)')
                           f.write(chunk)
                   part.replace(dest)
               except Exception:
@@ -167,20 +174,24 @@ jobs:
               cleanup_aria2(dest)
               if not dest.exists() or dest.stat().st_size == 0:
                   raise ValueError(f'{name}: downloaded file is missing or empty')
+              size_bytes = dest.stat().st_size
+              if size_bytes > MAX_IMAGE_BYTES:
+                  dest.unlink()
+                  raise ValueError(f'{name}: size {size_bytes} exceeds limit {MAX_IMAGE_BYTES}')
               if expected_sha:
                   actual_sha = sha256_file(dest)
                   if actual_sha != expected_sha:
                       raise ValueError(f'{name}: SHA-256 mismatch (expected {expected_sha}, got {actual_sha})')
 
               elapsed = time.monotonic() - t0
-              size_mb = dest.stat().st_size / (1024 * 1024)
+              size_mb = size_bytes / (1024 * 1024)
               speed = size_mb / elapsed if elapsed > 0 else 0.0
               sha_tag = 'sha256 ok' if expected_sha else 'no upstream sha256'
               print(f'DONE  [{family}] {name}: {size_mb:.2f} MB in {elapsed:.1f}s ({speed:.2f} MB/s, {sha_tag})', flush=True)
-              return size_mb, elapsed
+              return size_bytes, elapsed
 
           t_all = time.monotonic()
-          total_mb = 0.0
+          total_bytes = 0
           errors = []
           with ThreadPoolExecutor(max_workers=3) as pool:
               futs = {pool.submit(download_one, t): t for t in tasks}
@@ -188,7 +199,12 @@ jobs:
                   family, name, url, _, _ = futs[fut]
                   try:
                       sz, _ = fut.result()
-                      total_mb += sz
+                      total_bytes += sz
+                      if total_bytes > MAX_TOTAL_BYTES:
+                          errors.append(f'Total downloaded size exceeded {MAX_TOTAL_BYTES} bytes limit')
+                          for pending in futs:
+                              pending.cancel()
+                          break
                   except Exception as exc:
                       errors.append(f'[{family}] {name}: {exc}')
           if errors:
@@ -196,9 +212,60 @@ jobs:
                   print(f'ERROR {e}', flush=True)
               sys.exit(1)
           wall = time.monotonic() - t_all
-          print(f'All {len(tasks)} images downloaded & verified: {total_mb:.2f} MB total in {wall:.1f}s wall time', flush=True)
+          print(f'All {len(tasks)} images downloaded & verified: {total_bytes / (1024 * 1024):.2f} MB total in {wall:.1f}s wall time', flush=True)
           EOF
           python3 desktop/assets/generate_presets.py /tmp/rfi-images
+
+      - name: Upload catalog & presets artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: updated-catalog-and-presets
+          path: |
+            web/catalog.json
+            desktop/assets/firstboot-profiles.json.gz
+
+  commit-updates:
+    needs: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+
+      - name: Download validated catalog & presets artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: updated-catalog-and-presets
+          path: .rfi-artifact
+
+      - name: Re-validate artifact outputs before commit
+        run: |
+          python3 - << 'EOF'
+          import gzip, json, shutil
+          from pathlib import Path
+
+          art_cat = Path('.rfi-artifact/web/catalog.json')
+          assert art_cat.is_file() and 0 < art_cat.stat().st_size <= 16 * 1024 * 1024
+          catalog = json.loads(art_cat.read_text(encoding='utf-8'))
+          for key in ('openwrt', 'istore', 'immortalwrt', 'fanchmwrt'):
+              assert key in catalog and isinstance(catalog[key].get('devices'), list)
+
+          art_preset = Path('.rfi-artifact/desktop/assets/firstboot-profiles.json.gz')
+          assert art_preset.is_file() and 0 < art_preset.stat().st_size <= 16 * 1024 * 1024
+          with gzip.open(art_preset, 'rb') as f:
+              raw = f.read(32 * 1024 * 1024 + 1)
+          assert len(raw) <= 32 * 1024 * 1024
+          json.loads(raw.decode('utf-8'))
+          shutil.copy2(art_cat, Path('web/catalog.json'))
+          shutil.copy2(art_preset, Path('desktop/assets/firstboot-profiles.json.gz'))
+          shutil.rmtree('.rfi-artifact', ignore_errors=True)
+          print('Pre-commit artifact verification PASSED')
+          EOF
 
       - name: Commit updated catalog & presets
         run: |
@@ -213,16 +280,8 @@ jobs:
             git push
           fi
 
-      - name: Upload catalog & presets artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: updated-catalog-and-presets
-          path: |
-            web/catalog.json
-            desktop/assets/firstboot-profiles.json.gz
-
   build-windows:
-    needs: update
+    needs: commit-updates
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -263,7 +322,7 @@ jobs:
             dist/RouterFirmwareInstaller.exe.sha256
 
       - name: Upload Windows exe artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: RouterFirmwareInstaller-Windows-exe
           path: dist/RouterFirmwareInstaller.exe

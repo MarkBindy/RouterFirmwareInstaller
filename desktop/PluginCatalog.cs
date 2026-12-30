@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -180,7 +181,7 @@ namespace RouterFirmwareInstaller
         public int ThirdPartyCount { get; set; }
         public int BuiltinCount { get; set; }
         public int HighRiskCount { get; set; }
-        public int EstimatedMinOverlayMb { get; set; }
+        public long EstimatedMinOverlayMb { get; set; }
 
         public PluginBatchCheckResult()
         {
@@ -325,7 +326,10 @@ namespace RouterFirmwareInstaller
                         result.Errors.Add("非法包名：" + item.id);
                         continue;
                     }
-                    selectedIds.Add(item.id);
+                    if (!selectedIds.Add(item.id))
+                    {
+                        continue;
+                    }
                     result.EstimatedMinOverlayMb += (item.minOverlayMb > 0 ? item.minOverlayMb : 2);
 
                     if (string.Equals(item.riskLevel, "high", StringComparison.OrdinalIgnoreCase))
@@ -411,6 +415,249 @@ namespace RouterFirmwareInstaller
             int oa = a != null ? a.order : 0;
             int ob = b != null ? b.order : 0;
             return oa.CompareTo(ob);
+        }
+    }
+
+    internal sealed class OpenAppFilterLocalPlan
+    {
+        public string KernelVersion { get; set; }
+        public string TargetSlug { get; set; }
+        public string PackageManager { get; set; }
+        public string TargetArchivePath { get; set; }
+        public string TargetArchiveSha256 { get; set; }
+        public string LuciPkgPath { get; set; }
+        public string LuciPkgSha256 { get; set; }
+        public string ZhPkgPath { get; set; }
+        public string ZhPkgSha256 { get; set; }
+        public string ErrorMessage { get; set; }
+        public List<string> Warnings { get; private set; }
+
+        public bool IsValid { get { return string.IsNullOrEmpty(ErrorMessage) && !string.IsNullOrEmpty(TargetArchivePath); } }
+
+        public OpenAppFilterLocalPlan()
+        {
+            Warnings = new List<string>();
+        }
+
+        public List<string> AllFiles()
+        {
+            var files = new List<string>();
+            if (!string.IsNullOrEmpty(TargetArchivePath)) files.Add(TargetArchivePath);
+            if (!string.IsNullOrEmpty(LuciPkgPath)) files.Add(LuciPkgPath);
+            if (!string.IsNullOrEmpty(ZhPkgPath)) files.Add(ZhPkgPath);
+            return files;
+        }
+    }
+
+    internal static class OpenAppFilterHelper
+    {
+        private static readonly Regex SafeKernelRegex = new Regex("^[A-Za-z0-9._+-]{1,64}$");
+
+        public static bool IsSafeKernelVersion(string kernelVersion)
+        {
+            if (string.IsNullOrEmpty(kernelVersion)) return false;
+            return SafeKernelRegex.IsMatch(kernelVersion);
+        }
+
+        private static string ShellSingleQuote(string value)
+        {
+            return "'" + (value ?? "").Replace("'", "'\"'\"'") + "'";
+        }
+
+        public static string FormatTargetSlug(string distribTarget)
+        {
+            if (string.IsNullOrEmpty(distribTarget)) return "";
+            return distribTarget.Trim().Replace('/', '_').Replace('-', '_').ToLowerInvariant();
+        }
+
+        public static OpenAppFilterLocalPlan BuildLocalPlan(
+            string folderPath,
+            string distribTarget,
+            string kernelVersion,
+            string pkgMgr)
+        {
+            var plan = new OpenAppFilterLocalPlan();
+            plan.TargetSlug = FormatTargetSlug(distribTarget);
+            plan.KernelVersion = (kernelVersion ?? "").Trim();
+            plan.PackageManager = string.Equals(pkgMgr, "opkg", StringComparison.OrdinalIgnoreCase) ? "opkg" : "apk";
+
+            if (string.IsNullOrEmpty(folderPath) || !Directory.Exists(folderPath))
+            {
+                plan.ErrorMessage = "本地 OAF 离线包目录不存在。";
+                return plan;
+            }
+            if (plan.TargetSlug.Length == 0 || plan.KernelVersion.Length == 0)
+            {
+                plan.ErrorMessage = "请填写完整的目标架构（如 x86/64、mediatek/filogic）与内核版本（uname -r）。";
+                return plan;
+            }
+            if (!IsSafeKernelVersion(plan.KernelVersion))
+            {
+                plan.ErrorMessage = "内核版本格式不合法（仅允许字母、数字、点、加号、下划线和连字符）。";
+                return plan;
+            }
+
+            string pkgExt = plan.PackageManager == "apk" ? ".apk" : ".ipk";
+            string[] all = Directory.GetFiles(folderPath, "*", SearchOption.TopDirectoryOnly);
+            Array.Sort(all, StringComparer.OrdinalIgnoreCase);
+            string lowerTarget = plan.TargetSlug.ToLowerInvariant();
+            string lowerKernel = plan.KernelVersion.ToLowerInvariant();
+            int archiveMatches = 0;
+
+            for (int i = 0; i < all.Length; i++)
+            {
+                string file = all[i];
+                string name = Path.GetFileName(file).ToLowerInvariant();
+                if (name.EndsWith(".tar.gz") && name.Contains(lowerTarget) && name.Contains(lowerKernel))
+                {
+                    archiveMatches++;
+                    if (plan.TargetArchivePath == null)
+                    {
+                        plan.TargetArchivePath = file;
+                    }
+                }
+                else if (plan.LuciPkgPath == null && name.StartsWith("luci-app-oaf") && name.EndsWith(pkgExt))
+                {
+                    plan.LuciPkgPath = file;
+                }
+                else if (plan.ZhPkgPath == null && name.StartsWith("luci-i18n-oaf-zh-cn") && name.EndsWith(pkgExt))
+                {
+                    plan.ZhPkgPath = file;
+                }
+            }
+
+            if (string.IsNullOrEmpty(plan.TargetArchivePath))
+            {
+                plan.ErrorMessage = "目录中未找到同时匹配架构「" + plan.TargetSlug + "」和内核「" + plan.KernelVersion + "」的 .tar.gz 离线包。";
+                return plan;
+            }
+            if (archiveMatches > 1)
+            {
+                plan.ErrorMessage = "目录中存在 " + archiveMatches + " 个同时匹配架构「" + plan.TargetSlug + "」和内核「" + plan.KernelVersion + "」的压缩包，请只保留一个后再推送。";
+                return plan;
+            }
+            plan.TargetArchiveSha256 = ComputeSha256(plan.TargetArchivePath);
+            if (!string.IsNullOrEmpty(plan.LuciPkgPath)) plan.LuciPkgSha256 = ComputeSha256(plan.LuciPkgPath);
+            if (!string.IsNullOrEmpty(plan.ZhPkgPath)) plan.ZhPkgSha256 = ComputeSha256(plan.ZhPkgPath);
+            if (string.IsNullOrEmpty(plan.LuciPkgPath))
+            {
+                plan.Warnings.Add("未找到独立的 luci-app-oaf" + pkgExt + "，远端将尝试使用压缩包内自带的 LuCI 包。");
+            }
+            return plan;
+        }
+
+        private static bool IsSafeRemoteFileName(string name)
+        {
+            return !string.IsNullOrEmpty(name) && Regex.IsMatch(name, @"\A[A-Za-z0-9._+-]{1,128}\z") && !name.Contains("..");
+        }
+
+        private static bool IsSafeCmdLocalPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            return path.IndexOfAny(new char[] { '"', '%', '!', '&', '|', '<', '>', '^', '\r', '\n' }) < 0;
+        }
+
+        private static List<KeyValuePair<string, string>> CollectPlanFileHashes(OpenAppFilterLocalPlan plan)
+        {
+            var pairs = new List<KeyValuePair<string, string>>();
+            if (!string.IsNullOrEmpty(plan.TargetArchivePath) && !string.IsNullOrEmpty(plan.TargetArchiveSha256))
+                pairs.Add(new KeyValuePair<string, string>(plan.TargetArchivePath, plan.TargetArchiveSha256.ToLowerInvariant()));
+            if (!string.IsNullOrEmpty(plan.LuciPkgPath) && !string.IsNullOrEmpty(plan.LuciPkgSha256))
+                pairs.Add(new KeyValuePair<string, string>(plan.LuciPkgPath, plan.LuciPkgSha256.ToLowerInvariant()));
+            if (!string.IsNullOrEmpty(plan.ZhPkgPath) && !string.IsNullOrEmpty(plan.ZhPkgSha256))
+                pairs.Add(new KeyValuePair<string, string>(plan.ZhPkgPath, plan.ZhPkgSha256.ToLowerInvariant()));
+            return pairs;
+        }
+
+        private static string BuildRemoteMetaCmd(OpenAppFilterLocalPlan plan, List<KeyValuePair<string, string>> pairs)
+        {
+            var metaCmdSb = new StringBuilder();
+            metaCmdSb.Append("rm -rf /tmp/rfi_oaf && mkdir -p /tmp/rfi_oaf && printf 'KERNEL=%s\\n' ")
+                .Append(ShellSingleQuote(plan.KernelVersion))
+                .Append(" > /tmp/rfi_oaf/meta.txt && : > /tmp/rfi_oaf/sha256sums.txt");
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                string fn = Path.GetFileName(pairs[i].Key);
+                if (!IsSafeRemoteFileName(fn) || !IsSafeCmdLocalPath(pairs[i].Key))
+                    throw new InvalidOperationException("离线包文件名或路径包含不安全字符：" + fn);
+                metaCmdSb.Append(" && printf '%s  %s\\n' ")
+                    .Append(ShellSingleQuote(pairs[i].Value))
+                    .Append(" ")
+                    .Append(ShellSingleQuote(fn))
+                    .Append(" >> /tmp/rfi_oaf/sha256sums.txt");
+            }
+            return metaCmdSb.ToString();
+        }
+
+        private static void ValidateSshTarget(OpenAppFilterLocalPlan plan, string host, int port, string user)
+        {
+            if (plan == null || !plan.IsValid || !IsSafeKernelVersion(plan.KernelVersion))
+                throw new InvalidOperationException("OAF 离线包校验方案无效或内核版本不合法。");
+            if (string.IsNullOrEmpty(host) || host.StartsWith("-") || !Regex.IsMatch(host, @"\A[A-Za-z0-9.:\[\]-]+\z"))
+                throw new ArgumentException("无效的 SSH 主机地址。");
+            if (string.IsNullOrEmpty(user) || user.StartsWith("-") || !Regex.IsMatch(user, @"\A[A-Za-z0-9._-]+\z"))
+                throw new ArgumentException("无效的 SSH 用户名。");
+            if (port < 1 || port > 65535)
+                throw new ArgumentException("无效的 SSH 端口。");
+        }
+
+        public static string BuildScpAndInstallCommand(OpenAppFilterLocalPlan plan, string host, int port, string user, string remoteInstallCmd)
+        {
+            ValidateSshTarget(plan, host, port, user);
+            var pairs = CollectPlanFileHashes(plan);
+            string metaCmd = BuildRemoteMetaCmd(plan, pairs);
+
+            var sb = new StringBuilder();
+            sb.Append("ssh -p ").Append(port).Append(" -- ").Append(user).Append("@").Append(host)
+                .Append(" \"").Append(metaCmd.Replace("\"", "\\\"")).Append("\"");
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                sb.Append(" && scp -P ").Append(port).Append(" -- \"").Append(pairs[i].Key).Append("\" ")
+                    .Append(user).Append("@").Append(host).Append(":/tmp/rfi_oaf/");
+            }
+            string verifyAndRun = "cd /tmp/rfi_oaf && sha256sum -c sha256sums.txt && " + remoteInstallCmd;
+            sb.Append(" && ssh -t -p ").Append(port).Append(" -- ").Append(user).Append("@").Append(host)
+                .Append(" \"").Append(verifyAndRun.Replace("\"", "\\\"")).Append("\"");
+            return sb.ToString();
+        }
+
+        public static string BuildOafTempCmdScript(OpenAppFilterLocalPlan plan, string sshExe, string scpExe, string host, int port, string user, string remoteInstallCmd)
+        {
+            ValidateSshTarget(plan, host, port, user);
+            var pairs = CollectPlanFileHashes(plan);
+            string metaCmd = BuildRemoteMetaCmd(plan, pairs);
+
+            var cmd = new StringBuilder();
+            cmd.Append("@echo off\r\n");
+            cmd.Append("chcp 65001 >nul\r\n");
+            cmd.Append("echo [OAF] 正在创建远端目录并写入校验清单...\r\n");
+            cmd.Append("\"").Append(sshExe).Append("\" -p ").Append(port).Append(" -- ").Append(user).Append("@").Append(host)
+                .Append(" \"").Append(metaCmd.Replace("\"", "\\\"")).Append("\" || exit /b %errorlevel%\r\n");
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                cmd.Append("echo [OAF] 正在上传 ").Append(Path.GetFileName(pairs[i].Key)).Append("...\r\n");
+                cmd.Append("\"").Append(scpExe).Append("\" -P ").Append(port).Append(" -- \"").Append(pairs[i].Key).Append("\" ")
+                    .Append(user).Append("@").Append(host).Append(":/tmp/rfi_oaf/ || exit /b %errorlevel%\r\n");
+            }
+            string verifyAndRun = "cd /tmp/rfi_oaf && sha256sum -c sha256sums.txt && " + remoteInstallCmd;
+            cmd.Append("echo [OAF] 校验通过，正在启动远端安装...\r\n");
+            cmd.Append("\"").Append(sshExe).Append("\" -t -p ").Append(port).Append(" -- ").Append(user).Append("@").Append(host)
+                .Append(" \"").Append(verifyAndRun.Replace("\"", "\\\"")).Append("\"\r\n");
+            cmd.Append("exit /b %errorlevel%\r\n");
+            return cmd.ToString();
+        }
+
+        public static string ComputeSha256(string path)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("X2"));
+                return sb.ToString();
+            }
         }
     }
 }

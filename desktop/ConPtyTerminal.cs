@@ -7,7 +7,11 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
 
 namespace RouterFirmwareInstaller
 {
@@ -306,6 +310,7 @@ namespace RouterFirmwareInstaller
         private IntPtr hProcess = IntPtr.Zero;
         private IntPtr hThread = IntPtr.Zero;
         private IntPtr attributeList = IntPtr.Zero;
+        private bool attributeListInitialized;
         private FileStream inputStream;
         private FileStream outputStream;
         private Thread readThread;
@@ -419,6 +424,7 @@ namespace RouterFirmwareInstaller
                 attributeList = Marshal.AllocHGlobal(lpSize);
                 if (!InitializeProcThreadAttributeList(attributeList, 1, 0, ref lpSize))
                     throw new InvalidOperationException("初始化进程属性表失败（错误 " + Marshal.GetLastWin32Error() + "）。");
+                attributeListInitialized = true;
 
                 if (!UpdateProcThreadAttribute(attributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hPC, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
                     throw new InvalidOperationException("绑定伪终端属性失败（错误 " + Marshal.GetLastWin32Error() + "）。");
@@ -566,6 +572,7 @@ namespace RouterFirmwareInstaller
                     try { outputStream.Dispose(); } catch (Exception) { }
                     outputStream = null;
                 }
+                exitRaised = true;
                 if (hProcess != IntPtr.Zero)
                 {
                     uint code;
@@ -574,9 +581,18 @@ namespace RouterFirmwareInstaller
                         try { TerminateProcess(hProcess, 1); } catch (Exception) { }
                     }
                 }
+                Thread wt = waitThread;
+                if (wt != null && wt.IsAlive && Thread.CurrentThread != wt)
+                {
+                    try { wt.Join(500); } catch (Exception) { }
+                }
                 if (attributeList != IntPtr.Zero)
                 {
-                    try { DeleteProcThreadAttributeList(attributeList); } catch (Exception) { }
+                    if (attributeListInitialized)
+                    {
+                        try { DeleteProcThreadAttributeList(attributeList); } catch (Exception) { }
+                        attributeListInitialized = false;
+                    }
                     try { Marshal.FreeHGlobal(attributeList); } catch (Exception) { }
                     attributeList = IntPtr.Zero;
                 }
@@ -707,5 +723,494 @@ namespace RouterFirmwareInstaller
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool CloseHandle(IntPtr hObject);
+    }
+
+    internal sealed class SshSnippetItem
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Command { get; set; }
+    }
+
+    internal sealed class SshSnippetFolder
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public List<SshSnippetItem> Items { get; set; }
+
+        public SshSnippetFolder()
+        {
+            Items = new List<SshSnippetItem>();
+        }
+    }
+
+    internal sealed class SshSnippetStore
+    {
+        public int SchemaVersion { get; set; }
+        public List<SshSnippetFolder> Folders { get; set; }
+
+        public SshSnippetStore()
+        {
+            SchemaVersion = 1;
+            Folders = new List<SshSnippetFolder>();
+        }
+    }
+
+    internal static class SshSnippetService
+    {
+        private const long MaxImportBytes = 1024 * 1024;
+
+        public static string StorePath
+        {
+            get
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LuzhouInstaller");
+                Directory.CreateDirectory(dir);
+                return Path.Combine(dir, "ssh-snippets.json");
+            }
+        }
+
+        public static SshSnippetStore CreateDefault()
+        {
+            var store = new SshSnippetStore { SchemaVersion = 1 };
+            var common = new SshSnippetFolder
+            {
+                Id = "default-common",
+                Name = "常用检查",
+                Items = new List<SshSnippetItem>
+                {
+                    new SshSnippetItem { Id = "cmd-ip", Title = "查看 IP", Command = "ip -br addr 2>/dev/null || ifconfig" },
+                    new SshSnippetItem { Id = "cmd-df", Title = "磁盘空间", Command = "df -h" },
+                    new SshSnippetItem { Id = "cmd-log", Title = "系统日志", Command = "logread | tail -n 50" }
+                }
+            };
+            store.Folders.Add(common);
+            return store;
+        }
+
+        public static SshSnippetStore Load()
+        {
+            try
+            {
+                string path = StorePath;
+                if (!File.Exists(path)) return CreateDefault();
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var store = DeserializeAndNormalize(json);
+                if (store.Folders.Count == 0) return CreateDefault();
+                return store;
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    string path = StorePath;
+                    if (File.Exists(path)) File.Copy(path, path + ".corrupt." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".bak", true);
+                }
+                catch (Exception) { }
+                return CreateDefault();
+            }
+        }
+
+        public static void Save(SshSnippetStore store)
+        {
+            if (store == null) return;
+            var serializer = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+            string json = serializer.Serialize(store);
+            string path = StorePath;
+            string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        }
+
+        public static SshSnippetStore ImportFromFile(string filePath)
+        {
+            var info = new FileInfo(filePath);
+            if (!info.Exists) throw new FileNotFoundException("未找到导入文件");
+            if (info.Length > MaxImportBytes) throw new InvalidOperationException("导入文件超过 1 MB 上限");
+            string json = File.ReadAllText(filePath, Encoding.UTF8);
+            var store = DeserializeAndNormalize(json);
+            if (store.Folders.Count == 0) throw new InvalidOperationException("导入文件中没有有效的收藏夹或命令");
+            return store;
+        }
+
+        public static void ExportToFile(SshSnippetStore store, string filePath)
+        {
+            var serializer = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+            File.WriteAllText(filePath, serializer.Serialize(store), Encoding.UTF8);
+        }
+
+        private static SshSnippetStore DeserializeAndNormalize(string json)
+        {
+            var serializer = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+            var raw = serializer.Deserialize<SshSnippetStore>(json);
+            var clean = new SshSnippetStore { SchemaVersion = 1 };
+            if (raw == null || raw.Folders == null) return clean;
+            var seenFolderIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < raw.Folders.Count; i++)
+            {
+                var f = raw.Folders[i];
+                if (f == null || string.IsNullOrEmpty(f.Name)) continue;
+                string fid = string.IsNullOrEmpty(f.Id) ? Guid.NewGuid().ToString("N") : f.Id.Trim();
+                if (!seenFolderIds.Add(fid)) fid = Guid.NewGuid().ToString("N");
+                var cf = new SshSnippetFolder { Id = fid, Name = f.Name.Trim() };
+                if (f.Items != null)
+                {
+                    for (int j = 0; j < f.Items.Count; j++)
+                    {
+                        var it = f.Items[j];
+                        if (it == null || string.IsNullOrEmpty(it.Command)) continue;
+                        string iid = string.IsNullOrEmpty(it.Id) ? Guid.NewGuid().ToString("N") : it.Id.Trim();
+                        if (!seenItemIds.Add(iid)) iid = Guid.NewGuid().ToString("N");
+                        string title = string.IsNullOrEmpty(it.Title) ? it.Command.Trim() : it.Title.Trim();
+                        if (title.Length > 48) title = title.Substring(0, 48);
+                        cf.Items.Add(new SshSnippetItem { Id = iid, Title = title, Command = it.Command.Trim() });
+                    }
+                }
+                clean.Folders.Add(cf);
+            }
+            return clean;
+        }
+    }
+
+    internal sealed class SshSysSnapshot
+    {
+        public bool Ok { get; set; }
+        public bool NeedsAuth { get; set; }
+        public string ErrorText { get; set; }
+        public string UptimeText { get; set; }
+        public string LoadText { get; set; }
+        public int CpuPercent { get; set; }
+        public long MemUsedMb { get; set; }
+        public long MemTotalMb { get; set; }
+        public long SwapUsedMb { get; set; }
+        public long SwapTotalMb { get; set; }
+    }
+
+    internal static class SshSysProbeHelper
+    {
+        public const string ProbeShellCommand = "cat /proc/uptime; echo '---'; cat /proc/loadavg; echo '---'; awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8}' /proc/stat; echo '---'; grep -E '^(MemTotal|MemAvailable|MemFree|SwapTotal|SwapFree):' /proc/meminfo";
+
+        public static SshSysSnapshot ProbeBatchMode(string host, int port, string user)
+        {
+            return ProbeBatchMode(host, port, user, null);
+        }
+
+        public static SshSysSnapshot ProbeBatchMode(string host, int port, string user, string privateKeyPath)
+        {
+            var snap = new SshSysSnapshot();
+            if (string.IsNullOrEmpty(host) || host.StartsWith("-") || !Regex.IsMatch(host, @"\A[A-Za-z0-9.:\[\]-]+\z") ||
+                string.IsNullOrEmpty(user) || user.StartsWith("-") || !Regex.IsMatch(user, @"\A[A-Za-z0-9._-]+\z") ||
+                port < 1 || port > 65535)
+            {
+                snap.ErrorText = "SSH 目标参数不合法";
+                return snap;
+            }
+            string sshExe = ConPtySession.FindSshExecutable();
+            if (string.IsNullOrEmpty(sshExe))
+            {
+                snap.ErrorText = "未找到系统 ssh.exe";
+                return snap;
+            }
+            try
+            {
+                string keyArg = "";
+                if (!string.IsNullOrEmpty(privateKeyPath) && File.Exists(privateKeyPath))
+                {
+                    if (privateKeyPath.IndexOfAny(new char[] { '"', '\r', '\n' }) >= 0)
+                    {
+                        snap.ErrorText = "私钥路径包含非法字符";
+                        return snap;
+                    }
+                    keyArg = "-i \"" + privateKeyPath + "\" ";
+                }
+                var psi = new ProcessStartInfo
+                {
+                    FileName = sshExe,
+                    Arguments = keyArg + "-o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new -p " + port + " -- " + user + "@" + host + " \"" + ProbeShellCommand + "\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null) { snap.ErrorText = "无法启动 ssh.exe"; return snap; }
+                    var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+                    var stderrTask = proc.StandardError.ReadToEndAsync();
+                    if (!System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { stdoutTask, stderrTask }, 6000) ||
+                        !proc.WaitForExit(1000))
+                    {
+                        try { proc.Kill(); } catch { }
+                        snap.ErrorText = "采集超时（6s）";
+                        return snap;
+                    }
+                    string output = stdoutTask.Result;
+                    string err = stderrTask.Result;
+                    if (proc.ExitCode != 0)
+                    {
+                        string le = (err ?? "").ToLowerInvariant();
+                        if (le.Contains("permission denied") || le.Contains("password") || le.Contains("authentication"))
+                        {
+                            snap.NeedsAuth = true;
+                            snap.ErrorText = "未配置免密公钥（请先连接设备后再刷新）";
+                        }
+                        else
+                        {
+                            snap.ErrorText = string.IsNullOrEmpty(err) ? ("退出码 " + proc.ExitCode) : err.Trim();
+                        }
+                        return snap;
+                    }
+                    return ParseSnapshot(output);
+                }
+            }
+            catch (Exception ex)
+            {
+                snap.ErrorText = ex.Message;
+                return snap;
+            }
+        }
+
+        internal static SshSysSnapshot ParseSnapshot(string output)
+        {
+            var snap = new SshSysSnapshot { UptimeText = "—", LoadText = "—" };
+            if (string.IsNullOrEmpty(output)) { snap.ErrorText = "返回为空"; return snap; }
+            string[] sections = output.Replace("\r", "").Split(new[] { "---" }, StringSplitOptions.None);
+            if (sections.Length > 0)
+            {
+                string[] u = sections[0].Trim().Split(new[] { ' ', '\t', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                double secs;
+                if (u.Length > 0 && double.TryParse(u[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out secs))
+                {
+                    var ts = TimeSpan.FromSeconds(secs);
+                    snap.UptimeText = ts.Days > 0 ? (ts.Days + " 天 " + ts.Hours + " 时 " + ts.Minutes + " 分") : (ts.Hours + " 时 " + ts.Minutes + " 分");
+                }
+            }
+            if (sections.Length > 1)
+            {
+                string[] l = sections[1].Trim().Split(new[] { ' ', '\t', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                if (l.Length >= 3) snap.LoadText = l[0] + " / " + l[1] + " / " + l[2];
+            }
+            if (sections.Length > 2)
+            {
+                string[] c = sections[2].Trim().Split(new[] { ' ', '\t', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                if (c.Length >= 4)
+                {
+                    long total = 0;
+                    long idle = 0;
+                    for (int i = 0; i < c.Length; i++)
+                    {
+                        long v;
+                        if (long.TryParse(c[i], out v))
+                        {
+                            total += v;
+                            if (i == 3 || i == 4) idle += v;
+                        }
+                    }
+                    if (total > 0) snap.CpuPercent = (int)Math.Max(0, Math.Min(100, Math.Round((total - idle) * 100.0 / total)));
+                }
+            }
+            if (sections.Length > 3)
+            {
+                long memTotalKb = 0, memAvailKb = 0, memFreeKb = 0, swapTotalKb = 0, swapFreeKb = 0;
+                string[] lines = sections[3].Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].Trim();
+                    if (line.StartsWith("MemTotal:")) memTotalKb = ParseKb(line);
+                    else if (line.StartsWith("MemAvailable:")) memAvailKb = ParseKb(line);
+                    else if (line.StartsWith("MemFree:")) memFreeKb = ParseKb(line);
+                    else if (line.StartsWith("SwapTotal:")) swapTotalKb = ParseKb(line);
+                    else if (line.StartsWith("SwapFree:")) swapFreeKb = ParseKb(line);
+                }
+                long avail = memAvailKb > 0 ? memAvailKb : memFreeKb;
+                snap.MemTotalMb = memTotalKb / 1024;
+                snap.MemUsedMb = Math.Max(0, (memTotalKb - avail) / 1024);
+                snap.SwapTotalMb = swapTotalKb / 1024;
+                snap.SwapUsedMb = Math.Max(0, (swapTotalKb - swapFreeKb) / 1024);
+            }
+            snap.Ok = true;
+            return snap;
+        }
+
+        private static long ParseKb(string line)
+        {
+            string[] p = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length >= 2)
+            {
+                long v;
+                if (long.TryParse(p[1], out v)) return v;
+            }
+            return 0;
+        }
+    }
+
+    internal sealed class SshDeviceItem
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Host { get; set; }
+        public int Port { get; set; }
+        public string User { get; set; }
+        public bool RememberPassword { get; set; }
+        public string EncryptedPassword { get; set; }
+        public string PrivateKeyPath { get; set; }
+
+        public SshDeviceItem()
+        {
+            Port = 22;
+            User = "root";
+        }
+
+        [ScriptIgnore]
+        public bool IsConnected { get; set; }
+
+        [ScriptIgnore]
+        public string ConnectButtonText
+        {
+            get { return IsConnected ? "断开" : "连接"; }
+        }
+
+        [ScriptIgnore]
+        public System.Windows.Visibility ConnectedDotVisibility
+        {
+            get { return IsConnected ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed; }
+        }
+
+        [ScriptIgnore]
+        public bool HasSavedPassword
+        {
+            get { return !string.IsNullOrEmpty(EncryptedPassword); }
+        }
+
+        [ScriptIgnore]
+        public string DisplayEndpoint
+        {
+            get
+            {
+                string u = string.IsNullOrEmpty(User) ? "root" : User;
+                string h = Host ?? "";
+                return Port == 22 ? (u + "@" + h) : (u + "@" + h + ":" + Port);
+            }
+        }
+    }
+
+    internal sealed class SshDeviceStore
+    {
+        public int SchemaVersion { get; set; }
+        public List<SshDeviceItem> Devices { get; set; }
+
+        public SshDeviceStore()
+        {
+            SchemaVersion = 1;
+            Devices = new List<SshDeviceItem>();
+        }
+    }
+
+    internal static class SshDeviceService
+    {
+        private static readonly byte[] DpapiEntropy = Encoding.UTF8.GetBytes("LuzhouInstaller.SshDevice.v1");
+
+        public static string StorePath
+        {
+            get
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LuzhouInstaller");
+                Directory.CreateDirectory(dir);
+                return Path.Combine(dir, "ssh-devices.json");
+            }
+        }
+
+        public static string ProtectPassword(string plainText)
+        {
+            if (string.IsNullOrEmpty(plainText)) return "";
+            byte[] raw = Encoding.UTF8.GetBytes(plainText);
+            byte[] enc = ProtectedData.Protect(raw, DpapiEntropy, DataProtectionScope.CurrentUser);
+            return Convert.ToBase64String(enc);
+        }
+
+        public static string UnprotectPassword(string cipherBase64)
+        {
+            if (string.IsNullOrEmpty(cipherBase64)) return "";
+            try
+            {
+                byte[] enc = Convert.FromBase64String(cipherBase64);
+                byte[] raw = ProtectedData.Unprotect(enc, DpapiEntropy, DataProtectionScope.CurrentUser);
+                return Encoding.UTF8.GetString(raw);
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+
+        public static SshDeviceStore Load()
+        {
+            try
+            {
+                string path = StorePath;
+                if (!File.Exists(path)) return new SshDeviceStore();
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var serializer = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+                var store = serializer.Deserialize<SshDeviceStore>(json);
+                if (store == null || store.Devices == null) return new SshDeviceStore();
+                var clean = new SshDeviceStore { SchemaVersion = 1 };
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < store.Devices.Count; i++)
+                {
+                    var d = store.Devices[i];
+                    if (d == null || string.IsNullOrEmpty(d.Host)) continue;
+                    string id = string.IsNullOrEmpty(d.Id) ? Guid.NewGuid().ToString("N") : d.Id.Trim();
+                    if (!seen.Add(id)) id = Guid.NewGuid().ToString("N");
+                    clean.Devices.Add(new SshDeviceItem
+                    {
+                        Id = id,
+                        Name = string.IsNullOrEmpty(d.Name) ? d.Host.Trim() : d.Name.Trim(),
+                        Host = d.Host.Trim(),
+                        Port = (d.Port >= 1 && d.Port <= 65535) ? d.Port : 22,
+                        User = string.IsNullOrEmpty(d.User) ? "root" : d.User.Trim(),
+                        RememberPassword = d.RememberPassword && !string.IsNullOrEmpty(d.EncryptedPassword),
+                        EncryptedPassword = d.RememberPassword ? (d.EncryptedPassword ?? "") : "",
+                        PrivateKeyPath = (d.PrivateKeyPath ?? "").Trim()
+                    });
+                }
+                return clean;
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    string path = StorePath;
+                    if (File.Exists(path)) File.Copy(path, path + ".corrupt." + DateTime.Now.ToString("yyyyMMddHHmmss") + ".bak", true);
+                }
+                catch (Exception) { }
+                return new SshDeviceStore();
+            }
+        }
+
+        public static void Save(SshDeviceStore store)
+        {
+            if (store == null) return;
+            var serializer = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+            string json = serializer.Serialize(store);
+            string path = StorePath;
+            string tmp = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        }
     }
 }

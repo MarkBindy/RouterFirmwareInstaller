@@ -209,15 +209,33 @@ def nuxt_data(path, key):
     if isinstance(data, list) and data[0] in ('ShallowReactive', 'Reactive'):
         data = table[data[1]]
 
-    def expand(index):
-        if index < 0:
+    visited = set()
+    expanded_count = [0]
+    MAX_DEPTH = 32
+    MAX_NODES = 100000
+
+    def expand(index, depth=0):
+        if depth > MAX_DEPTH:
+            raise ValueError('Nuxt data nesting exceeds maximum depth')
+        if not isinstance(index, int) or index < 0:
             return None
-        value = table[index]
-        if isinstance(value, dict):
-            return {name: expand(ref) for name, ref in value.items()}
-        if isinstance(value, list):
-            return [expand(ref) for ref in value]
-        return value
+        if index >= len(table):
+            raise ValueError(f'Nuxt data index out of range: {index}')
+        if index in visited:
+            raise ValueError(f'Nuxt data cycle detected at index {index}')
+        expanded_count[0] += 1
+        if expanded_count[0] > MAX_NODES:
+            raise ValueError('Nuxt data expansion exceeds maximum node limit')
+        visited.add(index)
+        try:
+            value = table[index]
+            if isinstance(value, dict):
+                return {name: expand(ref, depth + 1) for name, ref in value.items()}
+            if isinstance(value, list):
+                return [expand(ref, depth + 1) for ref in value]
+            return value
+        finally:
+            visited.discard(index)
 
     return expand(data[key]), hashlib.sha256(raw).hexdigest()
 
@@ -316,12 +334,22 @@ def istore_catalog(pool):
 
 
 
+FANCHMWRT_MODEL = re.compile(r'^[A-Za-z0-9._-]+$')
+FANCHMWRT_FILE = re.compile(rf'^{FILE_NAME}$')
+
+
 def _fanchmwrt_image_url(model, name, oaf=False):
+    if not FANCHMWRT_MODEL.match(model) or model in ('.', '..'):
+        raise ValueError(f'Invalid FanchmWrt model id: {model}')
+    if not FANCHMWRT_FILE.match(name) or name in ('.', '..'):
+        raise ValueError(f'Invalid FanchmWrt file name: {name}')
     sub = 'oaf/' if oaf else ''
     return f'{FANCHMWRT}fanchmwrt/firmware/{model}/{sub}{name}'
 
 
 def _fanchmwrt_device(model, entry=None):
+    if not FANCHMWRT_MODEL.match(model) or model in ('.', '..'):
+        raise ValueError(f'Invalid FanchmWrt model id: {model}')
     guide = f'{FANCHMWRT}product.html?model={model}'
     low = model.lower()
     is_x86 = low in ('x86', 'x86-64', 'x86_64')
@@ -364,6 +392,8 @@ def _fanchmwrt_device(model, entry=None):
             name = str(item.get('name') or '').strip()
             if not name or name.endswith('.vmdk'):
                 continue
+            if not FANCHMWRT_FILE.match(name) or name in ('.', '..'):
+                continue
             if not name.endswith(('.img.gz', '.img', '.bin', '.itb')):
                 continue
             if '.itb' in name.lower() and not note:
@@ -380,8 +410,9 @@ def _fanchmwrt_device(model, entry=None):
                 'filesystem': fs,
                 'version': ver_match.group(1) if ver_match else str(item.get('date') or ''),
             }
-            if isinstance(item.get('size'), int):
-                entry_img['size'] = item['size']
+            sz = item.get('size')
+            if type(sz) is int and sz >= 0:
+                entry_img['size'] = sz
             images.append(entry_img)
 
     images.sort(key=lambda x: (x.get('version', ''), 1 if '预扩容' in x.get('filesystem', '') else 0, x.get('name', '')), reverse=True)
@@ -414,11 +445,11 @@ def fanchmwrt_catalog(pool):
     for item in entries:
         if isinstance(item, str):
             mid = item.strip()
-            if mid:
+            if mid and FANCHMWRT_MODEL.match(mid) and mid not in ('.', '..'):
                 by_id[mid] = None
         elif isinstance(item, dict):
             mid = str(item.get('id') or item.get('model') or item.get('slug') or item.get('key') or '').strip()
-            if mid:
+            if mid and FANCHMWRT_MODEL.match(mid) and mid not in ('.', '..'):
                 by_id[mid] = item
 
     def rank(mid):

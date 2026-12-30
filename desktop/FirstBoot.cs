@@ -120,113 +120,90 @@ namespace RouterFirmwareInstaller
             return "'" + value.Replace("'", "'\\''") + "'";
         }
 
+        internal void EnsureFitsScriptBlock()
+        {
+            if (IsEmpty) return;
+            int len = Encoding.UTF8.GetByteCount(BuildScriptText(true));
+            if (len >= FirstBootImage.ScriptBlockBytes)
+                throw new FormatException("首次启动脚本 (" + len + " 字节) 超出 " + FirstBootImage.ScriptBlockBytes + " 字节空间上限，请缩短账号/密码或减少同时勾选的选项。");
+        }
+
         internal byte[] Script()
+        {
+            return Encoding.UTF8.GetBytes(BuildScriptText(false));
+        }
+
+        private string BuildScriptText(bool estimateOnly)
         {
             var script = new StringBuilder("#!/bin/sh\n");
             if (HasPassword)
             {
-                string hash = Sha512Crypt.Create(password);
-                script.Append("grep -q '^root:' /etc/shadow || exit 1\n" +
-                              "shadow=$(mktemp /etc/.router-shadow.XXXXXX) || exit 1\n" +
-                              "if ! sed 's|^root:[^:]*:|root:").Append(hash).Append(":|' /etc/shadow > \"$shadow\" ||\n" +
-                              "   ! chmod 600 \"$shadow\" || ! mv -f \"$shadow\" /etc/shadow; then\n" +
-                              "    rm -f \"$shadow\"\n    exit 1\nfi\n");
+                string hash = estimateOnly ? ("$6$rounds=20000$" + new string('a', 16) + "$" + new string('b', 86)) : Sha512Crypt.Create(password);
+                script.Append("grep -q '^root:' /etc/shadow||exit 1\n" +
+                              "s=$(mktemp /etc/.rsh.XXXXXX)||exit 1\n" +
+                              "sed 's|^root:[^:]*:|root:").Append(hash).Append(":|' /etc/shadow>\"$s\"&&chmod 600 \"$s\"&&mv -f \"$s\" /etc/shadow||{ rm -f \"$s\";exit 1; }\n");
             }
             if (address.Length > 0)
             {
-                script.Append("[ \"$(uci -q get network.lan)\" = interface ] || exit 1\n" +
-                              "lan_proto=$(uci -q get network.lan.proto)\n" +
-                              "case \"$lan_proto\" in static|dhcp) ;; *) exit 1 ;; esac\n" +
-                              "uci -q set network.lan.ipaddr='").Append(address).Append("' || exit 1\n" +
-                              "uci -q set network.lan.netmask='").Append(mask).Append("' || exit 1\n" +
-                              "if [ \"$lan_proto\" = dhcp ]; then uci -q set network.lan.proto=static || exit 1; fi\n" +
-                              "uci -q commit network || exit 1\n" +
-                              "if [ \"$(uci -q get dhcp.lan)\" = dhcp ]; then\n" +
-                              "    uci -q set dhcp.lan.start='").Append(dhcpStart.ToString(CultureInfo.InvariantCulture)).Append("' || exit 1\n" +
-                              "    uci -q set dhcp.lan.limit='").Append(dhcpLimit.ToString(CultureInfo.InvariantCulture)).Append("' || exit 1\n" +
-                              "    uci -q commit dhcp || exit 1\nfi\n");
+                script.Append("[ \"$(uci -q get network.lan)\" = interface ]||exit 1\n" +
+                              "lp=$(uci -q get network.lan.proto)\n" +
+                              "case \"$lp\" in static|dhcp);;*)exit 1;;esac\n" +
+                              "uci -q set network.lan.ipaddr='").Append(address).Append("'&&uci -q set network.lan.netmask='").Append(mask).Append("'||exit 1\n" +
+                              "[ \"$lp\" = dhcp ]&&{ uci -q set network.lan.proto=static||exit 1; }\n" +
+                              "uci -q commit network||exit 1\n" +
+                              "[ \"$(uci -q get dhcp.lan)\" = dhcp ]&&{ uci -q set dhcp.lan.start='").Append(dhcpStart.ToString(CultureInfo.InvariantCulture))
+                              .Append("'&&uci -q set dhcp.lan.limit='").Append(dhcpLimit.ToString(CultureInfo.InvariantCulture)).Append("'&&uci -q commit dhcp||exit 1; }\n");
             }
             if (HasPppoe)
             {
-                script.Append("wan_type=$(uci -q get network.wan)\n" +
-                              "wan_device=$(uci -q get network.wan.device || uci -q get network.wan.ifname)\n" +
-                              "assign_wan=0\n" +
-                              "if [ -z \"$wan_device\" ] && [ \"$(uname -m)\" = x86_64 ]; then\n" +
-                              "    used_ports=$(uci -q show network | sed -n '/\\.\\(device\\|ports\\|ifname\\)=/s/^[^=]*=//p' | tr \"'\\n\" '  ')\n" +
-                              "    for link in /sys/class/net/*; do\n" +
-                              "        [ -d \"$link/device\" ] && [ \"$(cat \"$link/type\")\" = 1 ] &&\n" +
-                              "            [ ! -e \"$link/phy80211\" ] && [ ! -e \"$link/wireless\" ] && [ ! -L \"$link/master\" ] || continue\n" +
-                              "        port=${link##*/}\n" +
-                              "        case \" $used_ports \" in *\" $port \"*) continue ;; esac\n" +
-                              "        if [ -n \"$wan_device\" ]; then wan_device=; break; fi\n" +
-                              "        wan_device=$port\n" +
-                              "    done\n" +
-                              "    [ -n \"$wan_device\" ] && assign_wan=1\n" +
-                              "fi\n" +
-                              "for plugin in /usr/lib/pppd/*/pppoe.so; do [ -f \"$plugin\" ] && break; done\n" +
-                              "if { [ \"$wan_type\" != interface ] && { [ -n \"$wan_type\" ] || [ \"$assign_wan\" != 1 ]; }; } ||\n" +
-                              "   [ -z \"$wan_device\" ] ||\n" +
-                              "   [ ! -x /usr/sbin/pppd ] || [ ! -f \"$plugin\" ]; then\n" +
-                              "    logger -t router-installer 'PPPoE preset requires an unambiguous WAN port and the PPPoE driver'\n" +
-                              "    exit 1\nfi\n" +
-                              "apply_router_pppoe() {\n" +
-                              "    if [ \"$assign_wan\" = 1 ]; then\n" +
-                              "        uci -q set network.wan=interface && uci -q set \"network.wan.device=$wan_device\" || return 1\n" +
-                              "    fi\n" +
-                              "    uci -q set network.wan.proto=pppoe &&\n" +
-                              "    uci -q set network.wan.auto=1 &&\n" +
-                              "    uci -q set network.wan.username=").Append(ShellValue(pppoeUser)).Append(" &&\n" +
-                              "    uci -q set network.wan.password=").Append(ShellValue(pppoePassword)).Append(" &&\n" +
-                              "    uci -q commit network\n" +
-                              "}\n" +
-                              "if ! apply_router_pppoe; then\n" +
-                              "    uci -q revert network.wan\n" +
-                              "    logger -t router-installer 'Could not save the PPPoE preset'\n" +
-                              "    exit 1\nfi\n");
+                script.Append("wt=$(uci -q get network.wan);wd=$(uci -q get network.wan.device||uci -q get network.wan.ifname);aw=0\n" +
+                              "if [ -z \"$wd\" ]&&[ \"$(uname -m)\" = x86_64 ];then\n" +
+                              "up=$(uci -q show network|sed -n '/\\.\\(device\\|ports\\|ifname\\)=/s/^[^=]*=//p'|tr \"'\\n\" '  ')\n" +
+                              "for l in /sys/class/net/*;do\n" +
+                              "[ -d \"$l/device\" ]&&[ \"$(cat \"$l/type\")\" = 1 ]&&[ ! -e \"$l/phy80211\" ]&&[ ! -e \"$l/wireless\" ]&&[ ! -L \"$l/master\" ]||continue\n" +
+                              "p=${l##*/};case \" $up \" in *\" $p \"*)continue;;esac\n" +
+                              "[ -n \"$wd\" ]&&{ wd=;break; };wd=$p\n" +
+                              "done;[ -n \"$wd\" ]&&aw=1\nfi\n" +
+                              "for pl in /usr/lib/pppd/*/pppoe.so;do [ -f \"$pl\" ]&&break;done\n" +
+                              "if { [ \"$wt\" != interface ]&&{ [ -n \"$wt\" ]||[ \"$aw\" != 1 ]; }; }||[ -z \"$wd\" ]||[ ! -x /usr/sbin/pppd ]||[ ! -f \"$pl\" ];then\n" +
+                              "logger -t rfi 'PPPoE needs WAN+driver';exit 1\nfi\n" +
+                              "ap(){ [ \"$aw\" = 1 ]&&{ uci -q set network.wan=interface&&uci -q set \"network.wan.device=$wd\"||return 1; }\n" +
+                              "uci -q set network.wan.proto=pppoe&&uci -q set network.wan.auto=1&&uci -q set network.wan.username=").Append(ShellValue(pppoeUser))
+                              .Append("&&uci -q set network.wan.password=").Append(ShellValue(pppoePassword)).Append("&&uci -q commit network; }\n" +
+                              "ap||{ uci -q revert network.wan;logger -t rfi 'PPPoE save failed';exit 1; }\n");
             }
             if (eth0AsWan)
             {
-                // Skip single-port devices to avoid locking the user out of LAN.
+                // Skip single-port devices and abort if LAN bridge would lose its last port.
                 script.Append(
-                    "if [ -d /sys/class/net/eth0/device ] && [ ! -e /sys/class/net/eth0/phy80211 ] && [ ! -e /sys/class/net/eth0/wireless ]; then\n" +
-                    "  wc=0; for l in /sys/class/net/*; do [ -d \"$l/device\" ] && [ \"$(cat \"$l/type\" 2>/dev/null)\" = 1 ] && [ ! -e \"$l/phy80211\" ] && [ ! -e \"$l/wireless\" ] && wc=$((wc+1)); done\n" +
-                    "  if [ \"$wc\" -ge 2 ]; then\n" +
-                    "    cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null || true\n" +
-                    "    lan_dev=$(uci -q get network.lan.device || echo '')\n" +
-                    "    eth0_ok=1\n" +
-                    "    if [ -n \"$lan_dev\" ]; then\n" +
-                    "      dev_sec=$(uci show network 2>/dev/null | sed -n \"s/^\\(network\\.@device\\[[0-9]*\\]\\)\\.name='\\?$lan_dev'\\?$/\\1/p\" | head -n1)\n" +
-                    "      if [ -n \"$dev_sec\" ]; then\n" +
-                    "        cur_ports=\" $(uci -q get \"${dev_sec}.ports\" || echo '') \"\n" +
-                    "        case \"$cur_ports\" in *' eth0 '*)\n" +
-                    "          uci -q del_list \"${dev_sec}.ports=eth0\" || eth0_ok=0\n" +
-                    "          new_ports=\" $(uci -q get \"${dev_sec}.ports\" || echo '') \"\n" +
-                    "          case \"$new_ports\" in *' eth0 '*) eth0_ok=0 ;; esac\n" +
-                    "        ;; esac\n" +
-                    "      fi\n" +
-                    "    fi\n" +
-                    "    if [ \"$eth0_ok\" = 1 ] && uci -q set network.wan=interface && uci -q set network.wan.device='eth0' && uci -q commit network; then :\n" +
-                    "    else uci -q revert network 2>/dev/null || true; [ -f /etc/config/network.rfi.bak ] && cp -f /etc/config/network.rfi.bak /etc/config/network; logger -t rfi 'eth0->WAN aborted/failed; restored network config'; fi\n" +
-                    "  else logger -t rfi 'Skip eth0->WAN: single wired port'; fi\n" +
-                    "fi\n");
+                    "if [ -d /sys/class/net/eth0/device ]&&[ ! -e /sys/class/net/eth0/phy80211 ]&&[ ! -e /sys/class/net/eth0/wireless ];then\n" +
+                    "wc=0;for l in /sys/class/net/*;do [ -d \"$l/device\" ]&&[ \"$(cat \"$l/type\" 2>/dev/null)\" = 1 ]&&[ ! -e \"$l/phy80211\" ]&&[ ! -e \"$l/wireless\" ]&&wc=$((wc+1));done\n" +
+                    "if [ \"$wc\" -ge 2 ];then\n" +
+                    "cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null||true\n" +
+                    "ld=$(uci -q get network.lan.device||'');ok=1\n" +
+                    "if [ -n \"$ld\" ];then\n" +
+                    "ds=$(uci show network 2>/dev/null|awk -F= -v n=\"$ld\" '{v=$2;gsub(/^\\047|\\047$/,\"\",v);if($1~/^network\\.@device\\[[0-9]+\\]\\.name$/&&v==n){sub(/\\.name$/,\"\",$1);print $1;exit}}')\n" +
+                    "if [ -n \"$ds\" ];then\n" +
+                    "cp=\" $(uci -q get \"${ds}.ports\"||echo '') \"\n" +
+                    "case \"$cp\" in *' eth0 '*)\n" +
+                    "lf=0;for q in $cp;do [ \"$q\" != eth0 ]&&lf=$((lf+1));done\n" +
+                    "if [ \"$lf\" -lt 1 ];then ok=0;logger -t rfi 'Abort eth0->WAN: 0 LAN ports'\n" +
+                    "else uci -q del_list \"${ds}.ports=eth0\"||ok=0;case \" $(uci -q get \"${ds}.ports\"||echo '') \" in *' eth0 '*)ok=0;;esac;fi;;\n" +
+                    "esac\nfi\nfi\n" +
+                    "if [ \"$ok\" = 1 ]&&uci -q set network.wan=interface&&uci -q set network.wan.device=eth0&&uci -q commit network;then :\n" +
+                    "else uci -q revert network 2>/dev/null||true;[ -f /etc/config/network.rfi.bak ]&&cp -f /etc/config/network.rfi.bak /etc/config/network;logger -t rfi 'eth0->WAN reverted';fi\n" +
+                    "fi\nfi\n");
             }
             if (useHttps)
             {
                 // Only enable HTTPS redirect after cert/key exist so LuCI stays reachable.
                 script.Append(
-                    "if [ -f /etc/config/uhttpd ]; then\n" +
-                    "  if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n" +
-                    "    uci -q set uhttpd.main.redirect_https='1' && uci -q commit uhttpd\n" +
-                    "  elif [ -x /etc/init.d/uhttpd ]; then\n" +
-                    "    /etc/init.d/uhttpd restart >/dev/null 2>&1\n" +
-                    "    if [ -s /etc/uhttpd.crt ] && [ -s /etc/uhttpd.key ]; then\n" +
-                    "      uci -q set uhttpd.main.redirect_https='1' && uci -q commit uhttpd\n" +
-                    "    else logger -t rfi 'HTTPS cert missing; keep HTTP enabled'; fi\n" +
-                    "  fi\n" +
-                    "fi\n");
+                    "if [ -f /etc/config/uhttpd ];then\n" +
+                    "[ -s /etc/uhttpd.crt ]&&[ -s /etc/uhttpd.key ]||{ [ -x /etc/init.d/uhttpd ]&&/etc/init.d/uhttpd restart >/dev/null 2>&1; }\n" +
+                    "[ -s /etc/uhttpd.crt ]&&[ -s /etc/uhttpd.key ]&&uci -q set uhttpd.main.redirect_https=1&&uci -q commit uhttpd||logger -t rfi 'No HTTPS cert; keep HTTP'\nfi\n");
             }
             script.Append("exit 0\n#\n"); // The remainder of the allocated block is a shell comment.
-            return Encoding.UTF8.GetBytes(script.ToString());
+            return script.ToString();
         }
     }
 
@@ -319,7 +296,8 @@ namespace RouterFirmwareInstaller
     internal static class FirstBootImage
     {
         private const int Sector = 512;
-        private const int ScriptBlock = 4096;
+        internal const int ScriptBlockBytes = 4096;
+        private const int ScriptBlock = ScriptBlockBytes;
         private const int TemplateBytes = 16 * 1024 * 1024;
         private static readonly byte[] ScriptSlot = Encoding.ASCII.GetBytes("ROUTER_FIRMWARE_PRESET_V1\n");
         private static readonly Lazy<Dictionary<string, FirstBootProfile>> Profiles =
@@ -394,6 +372,8 @@ namespace RouterFirmwareInstaller
         private static void WriteOverlay(FileStream image, FirstBootProfile profile, byte[] script)
         {
             if (profile.offset < Sector || profile.length < TemplateBytes ||
+                profile.offset > image.Length - TemplateBytes ||
+                profile.offset > image.Length - profile.length ||
                 Encoding.ASCII.GetString(ReadAt(image, profile.offset, 8)) != "RESET000")
                 throw new InvalidDataException("镜像的配置分区状态与官方空白布局不符。");
             byte[] overlay = Overlay(script);
@@ -437,7 +417,8 @@ namespace RouterFirmwareInstaller
         private static void WriteBootBackup(FileStream image, FirstBootProfile profile, byte[] script)
         {
             var archive = CreateBootArchive(script);
-            if (profile.offset < Sector || profile.length < archive.Length || profile.offset + profile.length > image.Length ||
+            if (profile.offset < Sector || profile.length < archive.Length ||
+                profile.offset > image.Length - profile.length ||
                 profile.slots == null || profile.slots.Length != (archive.Length + Sector - 1) / Sector ||
                 profile.slots.Distinct().Count() != profile.slots.Length || profile.patches == null)
                 throw new InvalidDataException("启动配置归档与预设布局不匹配。");

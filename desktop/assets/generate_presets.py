@@ -80,9 +80,13 @@ def partitions(disk):
                    (struct.unpack_from('<II', mbr, 454 + index * 16) for index in range(4)) if first and size]
     if len(entries) < 2 or any(start < 64 * SECTOR or length <= 0 for start, length in entries):
         raise ValueError('Unexpected disk layout')
+    entries.sort(key=lambda item: item[0])
     if any(start + length > following[0] for (start, length), following in zip(entries, entries[1:])):
         raise ValueError('Overlapping disk partitions')
     return entries
+
+
+MAX_UNCOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024
 
 
 def unpack(source, output, digest):
@@ -92,9 +96,14 @@ def unpack(source, output, digest):
         firmware.seek(0)
         with output.open('wb') as disk:
             gzip_body = zlib.decompressobj(wbits=31)
+            written = 0
             while chunk := firmware.read(1024 * 1024):
                 while chunk:
-                    disk.write(gzip_body.decompress(chunk, 4 * 1024 * 1024))
+                    piece = gzip_body.decompress(chunk, 4 * 1024 * 1024)
+                    written += len(piece)
+                    if written > MAX_UNCOMPRESSED_BYTES:
+                        raise ValueError(f'{source.name}: uncompressed image exceeds {MAX_UNCOMPRESSED_BYTES} bytes limit')
+                    disk.write(piece)
                     if gzip_body.eof:  # Official images can have a fwtool record after the gzip member.
                         return disk.tell()
                     chunk = gzip_body.unconsumed_tail

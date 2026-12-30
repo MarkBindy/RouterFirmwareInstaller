@@ -115,58 +115,82 @@ namespace RouterFirmwareInstaller
         private const uint VolumeLock = 0x00090018;
         private const uint VolumeDismount = 0x00090020;
 
+        private enum VolumeExtentState { OnTarget, OtherDisk, Unknown }
+
         internal static void Write(MediaDisk expected, FileStream image, string digest, Action<string, int> progress)
         {
             var disk = expected.Recheck();
             if (image.Length > disk.Size) throw new IOException("目标介质容量小于解压后的镜像。");
-            using (var physical = Open(disk.Path, ReadWrite, 0x80000000))
+            var locked = new List<SafeFileHandle>();
+            try
             {
-                byte[] number = Query(physical, StorageNumber, null, 12, 12);
-                byte[] geometry = Query(physical, DiskGeometry, null, 256, 32);
-                byte[] descriptor = Query(physical, StorageQuery, new byte[12], 4096, 36);
-                if (BitConverter.ToInt32(number, 0) != 7 || BitConverter.ToInt32(number, 4) != disk.Number ||
-                    BitConverter.ToInt32(geometry, 20) != disk.Sector || BitConverter.ToInt64(geometry, 24) != disk.Size ||
-                    BitConverter.ToInt32(descriptor, 28) != disk.Bus)
-                    throw new IOException("Windows 返回的磁盘信息已变化。请刷新列表并重新选择。");
-
-                var locked = new List<SafeFileHandle>();
-                try
+                using (var physical = Open(disk.Path, ReadWrite, 3, 0x80000000))
                 {
-                    foreach (string name in Volumes())
+                    VerifyPhysicalDisk(physical, disk);
+                }
+
+                foreach (string name in Volumes())
+                {
+                    using (var probe = CreateFile(name, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
                     {
-                        using (var probe = CreateFile(name, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                        if (probe.IsInvalid)
                         {
-                            if (!probe.IsInvalid && !OnDisk(probe, disk.Number)) continue;
-                            if (probe.IsInvalid)
-                            {
-                                int code = Marshal.GetLastWin32Error();
-                                if (code == 21) continue;
-                                throw new Win32Exception(code, "无法检查已挂载卷。请刷新列表后重试。");
-                            }
+                            int code = Marshal.GetLastWin32Error();
+                            if (code == 21 && IsSkippableNonDiskVolume(name)) continue;
+                            throw new Win32Exception(code, "无法检查已挂载卷。请刷新列表后重试。");
                         }
-                        var volume = Open(name, ReadWrite, 0);
-                        locked.Add(volume);
-                        if (!OnDisk(volume, disk.Number)) throw new IOException("检测到卷归属变化。请重新选择目标介质。");
-                        Control(volume, VolumeLock, "无法独占目标介质。请关闭使用它的窗口和程序后重试。");
+                        VolumeExtentState state = CheckVolumeDisk(probe, disk.Number, name);
+                        if (state == VolumeExtentState.OtherDisk) continue;
+                        if (state == VolumeExtentState.Unknown)
+                            throw new IOException("无法确认已挂载卷所属的物理磁盘，已中止写入以保护数据。");
                     }
-                    disk.Recheck();
-                    foreach (var volume in locked)
-                        Control(volume, VolumeDismount, "无法卸载目标介质上的卷。");
-                    using (var target = new FileStream(physical, FileAccess.ReadWrite, disk.Sector, false))
+                    var volume = Open(name, ReadWrite, 3, 0);
+                    locked.Add(volume);
+                    if (CheckVolumeDisk(volume, disk.Number, name) != VolumeExtentState.OnTarget)
+                        throw new IOException("检测到卷归属变化或无法确认归属。请重新选择目标介质。");
+                    Control(volume, VolumeLock, "无法独占目标介质。请关闭使用它的窗口和程序后重试。");
+                }
+                disk.Recheck();
+                foreach (var volume in locked)
+                    Control(volume, VolumeDismount, "无法卸载目标介质上的卷。");
+
+                using (var exclusive = Open(disk.Path, ReadWrite, 0, 0x80000000))
+                {
+                    VerifyPhysicalDisk(exclusive, disk);
+                    using (var target = new FileStream(exclusive, FileAccess.ReadWrite, disk.Sector, false))
                     {
                         RawMedia.WriteAndVerify(image, target, disk.Size, digest, () =>
                         {
                             target.Flush();
-                            if (!FlushFileBuffers(physical)) throw new Win32Exception();
+                            if (!FlushFileBuffers(exclusive)) throw new Win32Exception();
                         }, progress);
                         Release(locked);
                         uint ignored;
-                        if (!DeviceIoControl(physical, DiskUpdate, null, 0, null, 0, out ignored, IntPtr.Zero))
+                        if (!DeviceIoControl(exclusive, DiskUpdate, null, 0, null, 0, out ignored, IntPtr.Zero))
                             progress("rescan", 100);
                     }
                 }
-                finally { Release(locked); }
             }
+            finally { Release(locked); }
+        }
+
+        private static void VerifyPhysicalDisk(SafeFileHandle physical, MediaDisk disk)
+        {
+            byte[] number = Query(physical, StorageNumber, null, 12, 12);
+            byte[] geometry = Query(physical, DiskGeometry, null, 256, 32);
+            byte[] descriptor = Query(physical, StorageQuery, new byte[12], 4096, 36);
+            if (BitConverter.ToInt32(number, 0) != 7 || BitConverter.ToInt32(number, 4) != disk.Number ||
+                BitConverter.ToInt32(geometry, 20) != disk.Sector || BitConverter.ToInt64(geometry, 24) != disk.Size ||
+                BitConverter.ToInt32(descriptor, 28) != disk.Bus)
+                throw new IOException("Windows 返回的磁盘信息已变化。请刷新列表并重新选择。");
+        }
+
+        private static bool IsSkippableNonDiskVolume(string volumeName)
+        {
+            string root = volumeName.EndsWith(@"\", StringComparison.Ordinal) ? volumeName : volumeName + @"\";
+            uint driveType = GetDriveTypeW(root);
+            // 1 = DRIVE_NO_ROOT_DIR, 4 = DRIVE_REMOTE, 5 = DRIVE_CDROM
+            return driveType == 1 || driveType == 4 || driveType == 5;
         }
 
         private static void Release(List<SafeFileHandle> volumes)
@@ -175,28 +199,31 @@ namespace RouterFirmwareInstaller
             volumes.Clear();
         }
 
-        private static bool OnDisk(SafeFileHandle volume, int disk)
+        private static VolumeExtentState CheckVolumeDisk(SafeFileHandle volume, int disk, string volumeName)
         {
             var buffer = new byte[1024];
             uint read;
             while (!DeviceIoControl(volume, VolumeExtents, null, 0, buffer, (uint)buffer.Length, out read, IntPtr.Zero))
             {
                 int code = Marshal.GetLastWin32Error();
-                if (code == 1 || code == 21 || code == 50) return false;
+                if ((code == 1 || code == 21 || code == 50) && IsSkippableNonDiskVolume(volumeName))
+                    return VolumeExtentState.OtherDisk;
+                if (code == 1 || code == 21 || code == 50)
+                    return VolumeExtentState.Unknown;
                 if ((code != 122 && code != 234) || buffer.Length >= 1024 * 1024)
-                    throw new Win32Exception(code, "无法核对卷所属的物理磁盘。");
+                    return VolumeExtentState.Unknown;
                 buffer = new byte[buffer.Length * 2];
             }
             int count = BitConverter.ToInt32(buffer, 0);
             if (read < 8 || count < 1 || count > (read - 8) / 24)
-                throw new IOException("Windows 返回了无效的卷信息。");
+                return VolumeExtentState.Unknown;
             for (int index = 0; index < count; index++)
             {
                 if (BitConverter.ToInt32(buffer, 8 + index * 24) != disk) continue;
                 if (count != 1) throw new IOException("目标介质包含跨磁盘的卷，无法安全写入。");
-                return true;
+                return VolumeExtentState.OnTarget;
             }
-            return false;
+            return VolumeExtentState.OtherDisk;
         }
 
         private static IEnumerable<string> Volumes()
@@ -214,13 +241,15 @@ namespace RouterFirmwareInstaller
             finally { FindVolumeClose(find); }
         }
 
-        private static SafeFileHandle Open(string path, uint access, uint flags)
+        private static SafeFileHandle Open(string path, uint access, uint share, uint flags)
         {
-            var handle = CreateFile(path, access, 3, IntPtr.Zero, 3, flags, IntPtr.Zero);
+            var handle = CreateFile(path, access, share, IntPtr.Zero, 3, flags, IntPtr.Zero);
             if (!handle.IsInvalid) return handle;
             int code = Marshal.GetLastWin32Error();
             handle.Dispose();
-            throw new Win32Exception(code);
+            throw new Win32Exception(code, share == 0
+                ? "无法以独占模式打开目标物理磁盘，可能有其他程序正在访问。请关闭相关程序后重试。"
+                : null);
         }
 
         private static byte[] Query(SafeFileHandle handle, uint code, byte[] input, int size, int minimum)
@@ -242,6 +271,8 @@ namespace RouterFirmwareInstaller
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint GetDriveTypeW(string lpRootPathName);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool DeviceIoControl(SafeFileHandle handle, uint code, byte[] input, uint inputSize,
             [Out] byte[] output, uint outputSize, out uint bytes, IntPtr overlapped);

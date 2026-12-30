@@ -24,10 +24,17 @@ namespace RouterFirmwareInstaller
             {
                 var catalog = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }
                     .Deserialize<FirmwareCatalog>(reader.ReadToEnd());
+                if (catalog == null) catalog = new FirmwareCatalog();
+                if (catalog.openwrt == null) catalog.openwrt = new FirmwareSource();
+                if (catalog.openwrt.devices == null) catalog.openwrt.devices = new FirmwareDevice[0];
                 catalog.openwrt.Identify("OpenWrt", "downloads.openwrt.org", "https://firmware-selector.openwrt.org/",
                     "默认后台 192.168.1.1 · 账号 root · 无默认密码 · 多网口通常 eth0=LAN、eth1=WAN（因设备而异）· 建议扩容");
+                if (catalog.istore == null) catalog.istore = new FirmwareSource();
+                if (catalog.istore.devices == null) catalog.istore.devices = new FirmwareDevice[0];
                 catalog.istore.Identify("iStoreOS", "fw.koolcenter.com", null,
                     "默认后台 192.168.100.1 · 账号 root · 密码 password · 多网口默认 eth0=WAN、其余=LAN（单网口=LAN）· 按需扩容");
+                if (catalog.immortalwrt == null) catalog.immortalwrt = new FirmwareSource();
+                if (catalog.immortalwrt.devices == null) catalog.immortalwrt.devices = new FirmwareDevice[0];
                 catalog.immortalwrt.Identify("ImmortalWrt", "downloads.immortalwrt.org", "https://firmware-selector.immortalwrt.org/",
                     "默认后台 192.168.1.1 (immortalwrt.lan) · 账号 root · 无默认密码 · 多网口通常 eth0=LAN、eth1=WAN（因设备而异）· 建议扩容");
                 if (catalog.fanchmwrt == null)
@@ -65,17 +72,18 @@ namespace RouterFirmwareInstaller
 
         public IEnumerable<FirmwareDevice> Search(string input)
         {
+            var safeDevices = (devices ?? new FirmwareDevice[0]).Where(d => d != null && d.names != null && d.names.Length > 0);
             string query = CatalogText.Compact(input);
             if (Regex.IsMatch(query, "^(n100|n150|n200|n305|j4125|n5105|n6005)$"))
-                return devices.Where(device => device.target == "x86/64" && (device.id == "generic" || device.id == "x86_64" || device.id == "x86-64"));
+                return safeDevices.Where(device => device.target == "x86/64" && (device.id == "generic" || device.id == "x86_64" || device.id == "x86-64"));
             if (query.Length == 0)
-                return devices.OrderBy(CommonRank).ThenBy(device => device.Name);
+                return safeDevices.OrderBy(CommonRank).ThenBy(device => device.Name);
 
-            string[] terms = input.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+            string[] terms = (input ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(CatalogText.Compact).Where(term => term.Length > 0).ToArray();
-            return (devices ?? new FirmwareDevice[0]).Select(device => new { Device = device, Rank = device.Match(query, terms) })
+            return safeDevices.Select(device => new { Device = device, Rank = device.Match(query, terms) })
                 .Where(item => item.Rank > 0).OrderByDescending(item => item.Rank)
-                .ThenByDescending(item => item.Device.images.Length > 0).ThenBy(item => item.Device.Name)
+                .ThenByDescending(item => (item.Device.images ?? new FirmwareImage[0]).Length > 0).ThenBy(item => item.Device.Name)
                 .Select(item => item.Device);
         }
 
@@ -89,11 +97,32 @@ namespace RouterFirmwareInstaller
 
         public Uri ImageUri(FirmwareDevice device, FirmwareImage image)
         {
-            if (!Regex.IsMatch(image.name, @"\A[A-Za-z0-9_.+-]+\z")) throw new InvalidDataException("镜像文件名无效。");
-            var url = new Uri(image.url ?? @base + device.target + "/" + Uri.EscapeDataString(image.name));
+            if (image == null || String.IsNullOrEmpty(image.name) || !Regex.IsMatch(image.name, @"\A[A-Za-z0-9_.+-]+\z"))
+                throw new InvalidDataException("镜像文件名无效。");
+            var url = new Uri(image.url ?? @base + (device != null ? device.target : "") + "/" + Uri.EscapeDataString(image.name));
             if (url.Scheme != Uri.UriSchemeHttps || url.Host != DownloadHost ||
-                !url.IsDefaultPort || !String.IsNullOrEmpty(url.UserInfo) || !String.IsNullOrEmpty(url.Fragment))
+                !url.IsDefaultPort || !String.IsNullOrEmpty(url.UserInfo) ||
+                !String.IsNullOrEmpty(url.Fragment) || !String.IsNullOrEmpty(url.Query))
                 throw new InvalidDataException("该镜像不在受信任的发布目录中。");
+            string rawPath = url.AbsolutePath;
+            if (rawPath.IndexOf("%2f", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rawPath.IndexOf("%5c", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                rawPath.IndexOf('\\') >= 0)
+                throw new InvalidDataException("镜像 URL 路径包含非法字符。");
+            string[] segments = rawPath.Split('/');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                string seg = Uri.UnescapeDataString(segments[i]);
+                if (seg == "." || seg == "..")
+                    throw new InvalidDataException("镜像 URL 路径包含非法跳转段。");
+            }
+            if (!String.IsNullOrEmpty(@base))
+            {
+                Uri baseUri;
+                if (Uri.TryCreate(@base, UriKind.Absolute, out baseUri) &&
+                    !url.AbsolutePath.StartsWith(baseUri.AbsolutePath, StringComparison.Ordinal))
+                    throw new InvalidDataException("该镜像不在预期的发布目录前缀内。");
+            }
             string urlName = Uri.UnescapeDataString(System.IO.Path.GetFileName(url.AbsolutePath));
             if (!String.Equals(urlName, image.name, StringComparison.Ordinal))
                 throw new InvalidDataException("镜像 URL 与文件名不一致。");
@@ -148,36 +177,38 @@ namespace RouterFirmwareInstaller
         public string Guide(string boot, FirmwareSource selectedSource)
         {
             string bootGuide;
-            if (guides != null && guides.TryGetValue(boot, out bootGuide)) return bootGuide;
+            if (guides != null && guides.TryGetValue(boot ?? "", out bootGuide) && !String.IsNullOrEmpty(bootGuide)) return bootGuide;
             if (!String.IsNullOrEmpty(guide)) return guide;
-            if (selectedSource.site != null) return source ?? selectedSource.site;
-            if (IsX86 && selectedSource.Name == "OpenWrt") return "https://openwrt.org/docs/guide-user/installation/openwrt_x86";
-            return selectedSource.Selector + "?id=" + Uri.EscapeDataString(id) +
-                "&target=" + Uri.EscapeDataString(target) + "&version=" + Uri.EscapeDataString(selectedSource.version);
+            if (selectedSource != null && selectedSource.site != null) return source ?? selectedSource.site;
+            if (IsX86 && selectedSource != null && selectedSource.Name == "OpenWrt") return "https://openwrt.org/docs/guide-user/installation/openwrt_x86";
+            if (selectedSource == null || String.IsNullOrEmpty(selectedSource.Selector)) return "https://openwrt.org/";
+            return selectedSource.Selector + "?id=" + Uri.EscapeDataString(id ?? "") +
+                "&target=" + Uri.EscapeDataString(target ?? "") + "&version=" + Uri.EscapeDataString(selectedSource.version ?? "");
         }
 
         public IEnumerable<FirmwareImage> StartupImages(string boot, bool istore)
         {
-            var safeImages = images ?? new FirmwareImage[0];
+            var safeImages = (images ?? new FirmwareImage[0]).Where(i => i != null).ToArray();
             if (safeImages.Any(i => !String.IsNullOrEmpty(i.url) && i.url.StartsWith("https://download.ttcoder.cn/", StringComparison.OrdinalIgnoreCase)) && !IsX86)
                 return safeImages.Where(i => i.IsDiskImage);
             if (IsX86)
             {
-                if (boot.Length == 0) return Enumerable.Empty<FirmwareImage>();
+                if (String.IsNullOrEmpty(boot)) return Enumerable.Empty<FirmwareImage>();
                 return safeImages.Where(image => image.IsDiskImage &&
                     image.type == (boot == "uefi" ? "combined-efi" : "combined"));
             }
 
             if (istore)
             {
-                bool hasCardProcedure = Regex.IsMatch(id, @"\A(r(2s|3s|4s|4s-1g|5s|6s|76s)|rpi[45])\z");
+                bool hasCardProcedure = !String.IsNullOrEmpty(id) && Regex.IsMatch(id, @"\A(r(2s|3s|4s|4s-1g|5s|6s|76s)|rpi[45])\z");
                 return hasCardProcedure ? safeImages.Where(image => image.IsDiskImage &&
                     (image.type == "board-image" || image.type == "factory")) : Enumerable.Empty<FirmwareImage>();
             }
 
+            if (String.IsNullOrEmpty(target)) return Enumerable.Empty<FirmwareImage>();
             if (target.StartsWith("bcm27xx/", StringComparison.Ordinal))
                 return safeImages.Where(image => image.IsDiskImage && image.type == "factory");
-            if (target == "rockchip/armv8" && Regex.IsMatch(id, @"\Afriendlyarm_nanopi-r(2s|4s|4s-enterprise|5s|6s)\z"))
+            if (target == "rockchip/armv8" && !String.IsNullOrEmpty(id) && Regex.IsMatch(id, @"\Afriendlyarm_nanopi-r(2s|4s|4s-enterprise|5s|6s)\z"))
                 return safeImages.Where(image => image.IsDiskImage && (image.type == "sysupgrade" || image.type == "sdcard"));
             return Enumerable.Empty<FirmwareImage>();
         }

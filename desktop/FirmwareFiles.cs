@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
@@ -10,6 +12,27 @@ namespace RouterFirmwareInstaller
 {
     internal sealed class FirmwareFiles : IDisposable
     {
+        private static readonly Dictionary<string, string[]> TrustedRedirectHostsByOrigin =
+            new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "downloads.openwrt.org", new[] { "downloads.openwrt.org", "mirror-03.infra.openwrt.org" } },
+                { "downloads.immortalwrt.org", new[] { "downloads.immortalwrt.org" } },
+                { "fw.koolcenter.com", new[] { "fw.koolcenter.com" } },
+                { "download.ttcoder.cn", new[] { "download.ttcoder.cn" } }
+            };
+
+        private static bool IsAllowedRedirectHost(string originHost, string nextHost)
+        {
+            if (String.Equals(nextHost, originHost, StringComparison.OrdinalIgnoreCase)) return true;
+            string[] allowed;
+            if (TrustedRedirectHostsByOrigin.TryGetValue(originHost, out allowed))
+            {
+                for (int i = 0; i < allowed.Length; i++)
+                    if (String.Equals(allowed[i], nextHost, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         private readonly string directory;
         internal string CacheDirectory { get { return directory; } }
         private readonly HttpClient client;
@@ -19,7 +42,7 @@ namespace RouterFirmwareInstaller
             directory = Path.Combine(Path.GetTempPath(), "RouterFirmware-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-            client.Timeout = TimeSpan.FromMinutes(2);
+            client.Timeout = Timeout.InfiniteTimeSpan;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("RouterFirmwareInstaller/0.1");
         }
 
@@ -48,7 +71,7 @@ namespace RouterFirmwareInstaller
             {
                 if (localFile == null)
                 {
-                    using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellation))
+                    using (var response = await GetWithSafeRedirectsAsync(url, cancellation))
                     {
                         response.EnsureSuccessStatusCode();
                         using (var stream = await response.Content.ReadAsStreamAsync())
@@ -70,6 +93,43 @@ namespace RouterFirmwareInstaller
             {
                 if (File.Exists(partial)) File.Delete(partial);
             }
+        }
+
+        private async Task<HttpResponseMessage> GetWithSafeRedirectsAsync(Uri initialUrl, CancellationToken cancellation)
+        {
+            Uri current = initialUrl;
+            string originHost = initialUrl.Host;
+            for (int hop = 0; hop <= 5; hop++)
+            {
+                HttpResponseMessage response;
+                using (var headerTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    headerTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    try { response = await client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, headerTimeout.Token); }
+                    catch (OperationCanceledException)
+                    {
+                        if (cancellation.IsCancellationRequested) throw;
+                        throw new TimeoutException("连接服务器或读取响应头超过 30 秒，请检查网络后重试。");
+                    }
+                }
+                int code = (int)response.StatusCode;
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
+                {
+                    Uri location = response.Headers.Location;
+                    response.Dispose();
+                    if (location == null) throw new InvalidDataException("下载服务器返回了无效的重定向地址。");
+                    Uri next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                    if (next.Scheme != Uri.UriSchemeHttps || !next.IsDefaultPort ||
+                        !String.IsNullOrEmpty(next.UserInfo) || !String.IsNullOrEmpty(next.Fragment))
+                        throw new InvalidDataException("拒绝不安全的重定向地址（仅允许 HTTPS）。");
+                    if (!IsAllowedRedirectHost(originHost, next.Host))
+                        throw new InvalidDataException("拒绝跳转到未授权的下载域名：" + next.Host);
+                    current = next;
+                    continue;
+                }
+                return response;
+            }
+            throw new InvalidDataException("下载重定向次数超过限制（最多 5 次）。");
         }
 
         private static async Task CopyVerifiedAsync(Stream input, long? length, string partial, FirmwareImage image,
@@ -143,19 +203,26 @@ namespace RouterFirmwareInstaller
                 if (imagePath.EndsWith(".img", StringComparison.OrdinalIgnoreCase))
                 {
                     RawMedia.CheckLength(new FileInfo(imagePath).Length, capacity);
-                    if (!String.IsNullOrEmpty(digest))
+                    string effectiveDigest = digest;
+                    if (!String.IsNullOrEmpty(effectiveDigest))
                     {
                         using (var rawInput = File.OpenRead(imagePath))
-                            RawMedia.CheckImage(rawInput, digest);
+                            RawMedia.CheckImage(rawInput, effectiveDigest);
                     }
-                    return new StagedImage(imagePath, digest, false);
+                    else
+                    {
+                        effectiveDigest = HashFile(imagePath);
+                    }
+                    return new StagedImage(imagePath, effectiveDigest, false);
                 }
                 string path = Path.Combine(directory, "router-raw-" + Guid.NewGuid().ToString("N") + ".img");
                 try
                 {
                     using (var input = File.OpenRead(imagePath))
                     {
-                        RawMedia.CheckImage(input, digest);
+                        if (!String.IsNullOrEmpty(digest))
+                            RawMedia.CheckImage(input, digest);
+                        input.Position = 0;
                         using (var gzip = new GZipStream(input, CompressionMode.Decompress))
                         using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         using (var sha = SHA256.Create())

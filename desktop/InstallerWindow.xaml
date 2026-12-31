@@ -581,6 +581,7 @@
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
       <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="FocusVisualStyle" Value="{StaticResource KeyFocus}" />
       <Setter Property="Template">
         <Setter.Value>
@@ -601,12 +602,12 @@
               </Trigger>
               <MultiTrigger>
                 <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions>
-                <Setter TargetName="CheckFrame" Property="Background" Value="{DynamicResource Hover}" />
+                <Setter TargetName="CheckFrame" Property="Background" Value="Transparent" />
                 <Setter TargetName="CheckFrame" Property="BorderBrush" Value="Transparent" />
                 <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
               </MultiTrigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="CheckFrame" Property="Background" Value="{DynamicResource Pressed}" />
+                <Setter TargetName="CheckFrame" Property="Background" Value="Transparent" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="Box" Property="Background" Value="{DynamicResource DisabledSurface}" />
@@ -620,17 +621,16 @@
       </Setter>
     </Style>
     <Style x:Key="SearchField" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource Inset}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
+      <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
       <Style.Triggers>
-        <MultiTrigger>
-          <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions>
-          <Setter Property="Background" Value="{DynamicResource Hover}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
-        </MultiTrigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-          <Setter Property="Background" Value="{DynamicResource Panel}" />
+          <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -639,8 +639,8 @@
       <Setter Property="Padding" Value="8,6" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-      <Setter Property="Background" Value="{DynamicResource Panel}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ControlStroke}" />
+      <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Template">
         <Setter.Value>
@@ -652,17 +652,13 @@
         </Setter.Value>
       </Setter>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="Background" Value="{DynamicResource Hover}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource HoverStroke}" />
-        </Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-          <Setter Property="Background" Value="{DynamicResource Panel}" />
+          <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
         </Trigger>
         <Trigger Property="IsEnabled" Value="False">
           <Setter Property="Background" Value="{DynamicResource DisabledSurface}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Stroke}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
           <Setter Property="Foreground" Value="{DynamicResource Muted}" />
         </Trigger>
       </Style.Triggers>
@@ -1484,7 +1480,8 @@
                   <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                     <DockPanel LastChildFill="True">
-                      <Button x:Name="DownloadButton" DockPanel.Dock="Right" Content="下载并校验" Style="{StaticResource Primary}" Margin="12,0,0,0" />
+                      <Button x:Name="DownloadButton" DockPanel.Dock="Right" Content="下载并校验" Style="{StaticResource Primary}" Margin="8,0,0,0" />
+                      <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="取消准备" Style="{StaticResource Primary}" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
                       <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="DropTitle" Text="已有镜像？拖到这里" />
                         <Button x:Name="ImportButton" Content="选择本地文件" Style="{StaticResource DetailAction}" HorizontalAlignment="Left" Margin="-5,0,0,0" Padding="5,3" MinHeight="28" />
@@ -1503,32 +1500,61 @@
                 <Border x:Name="FirstBootPane" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="10" Background="{DynamicResource Inset}" Margin="0,15,0,0" Visibility="Collapsed">
                   <StackPanel>
                     <Button x:Name="FirstBootToggle" Style="{StaticResource DetailAction}" HorizontalContentAlignment="Left" Padding="12,7" MinHeight="42"
-                            Content="首次启动设置 · 内网地址与密码" AutomationProperties.Name="展开首次启动设置" />
+                            AutomationProperties.Name="展开首次启动设置">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="FirstBootToggleTitle" Text="首次启动设置" VerticalAlignment="Center" />
+                        <Border x:Name="FirstBootStatusBadge" CornerRadius="6" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center" Background="Transparent">
+                          <TextBlock x:Name="FirstBootStatusText" Text="· 内网地址与密码" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
+                        </Border>
+                      </StackPanel>
+                    </Button>
                     <StackPanel x:Name="FirstBootFields" Margin="12,0,12,12" Visibility="Collapsed">
-                      <TextBlock Text="内网管理地址" Margin="0,2,0,4" />
-                      <Grid>
-                        <TextBox x:Name="FirstBootAddress" Style="{StaticResource InputField}" AutomationProperties.Name="内网管理地址及 CIDR 前缀"
-                                 ToolTip="示例 192.168.8.1/24，只填地址时使用 /24" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                        <TextBlock x:Name="FirstBootAddressHint" Text="示例 192.168.8.1/24（留空使用固件默认）"
-                                   Style="{StaticResource SecondaryText}" FontSize="13"
-                                   Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                      </Grid>
-                      <TextBlock Text="可选，格式如 192.168.8.1/24。" Style="{StaticResource DetailText}" Margin="0,4,0,9" />
+                      <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                        <TextBlock Text="内网管理地址" VerticalAlignment="Center" />
+                        <Button x:Name="FirstBootFillGatewayBtn" Content="当前网关" Style="{StaticResource Quiet}" MinHeight="24" Height="24" Padding="8,0" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="填入当前活动网卡的 IPv4 默认网关（自动附带 /24）" />
+                        <TextBlock x:Name="FirstBootAddressErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                      </StackPanel>
+                      <Border x:Name="FirstBootAddressBorder" Style="{StaticResource SearchField}" CornerRadius="6" BorderThickness="1" Height="40" Margin="0,0,0,9">
+                        <Grid>
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                          <TextBox x:Name="FirstBootAddress" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" Padding="8,4,4,4" VerticalContentAlignment="Center" AutomationProperties.Name="内网管理地址及 CIDR 前缀" />
+                          <TextBlock x:Name="FirstBootAddressHint" Grid.Column="0" Text="可选，示例 192.168.8.1/24（只填地址默认 /24，留空不改）"
+                                     Style="{StaticResource SecondaryText}" FontSize="13"
+                                     Margin="10,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                          <Button x:Name="FirstBootAddressClearBtn" Grid.Column="1" Content="清除" Style="{StaticResource SearchClearButton}" Height="26" MinHeight="26" Padding="8,0" Margin="2,0,5,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                        </Grid>
+                      </Border>
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <StackPanel>
-                          <TextBlock Text="后台密码" Margin="0,0,0,4" />
-                          <Grid>
-                            <PasswordBox x:Name="FirstBootPassword" Style="{StaticResource InputField}" AutomationProperties.Name="新的后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                            <TextBlock x:Name="FirstBootPasswordHint" Text="留空不修改密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                          </Grid>
+                          <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="后台密码" VerticalAlignment="Center" />
+                            <TextBlock x:Name="FirstBootPasswordErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                          </StackPanel>
+                          <Border x:Name="FirstBootPasswordBorder" Style="{StaticResource SearchField}" CornerRadius="6" BorderThickness="1" Height="40">
+                            <Grid>
+                              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                              <PasswordBox x:Name="FirstBootPassword" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" Padding="8,4,4,4" VerticalContentAlignment="Center" AutomationProperties.Name="新的后台密码" />
+                              <TextBox x:Name="FirstBootPasswordVisible" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" Padding="8,4,4,4" VerticalContentAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="新的后台密码（明文）" />
+                              <TextBlock x:Name="FirstBootPasswordHint" Grid.Column="0" Text="留空不修改密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                              <Button x:Name="FirstBootPasswordToggle" Grid.Column="1" Content="显示" Style="{StaticResource Quiet}" FontSize="12" Padding="7,2" MinHeight="26" Margin="0,0,4,0" VerticalAlignment="Center" />
+                            </Grid>
+                          </Border>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                          <TextBlock Text="确认密码" Margin="0,0,0,4" />
-                          <Grid>
-                            <PasswordBox x:Name="FirstBootConfirmation" Style="{StaticResource InputField}" AutomationProperties.Name="确认后台密码" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                            <TextBlock x:Name="FirstBootConfirmationHint" Text="再次输入密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                          </Grid>
+                          <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="确认密码" VerticalAlignment="Center" />
+                            <TextBlock x:Name="FirstBootConfirmationErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                          </StackPanel>
+                          <Border x:Name="FirstBootConfirmationBorder" Style="{StaticResource SearchField}" CornerRadius="6" BorderThickness="1" Height="40">
+                            <Grid>
+                              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                              <PasswordBox x:Name="FirstBootConfirmation" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" Padding="8,4,4,4" VerticalContentAlignment="Center" AutomationProperties.Name="确认后台密码" />
+                              <TextBox x:Name="FirstBootConfirmationVisible" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" Padding="8,4,4,4" VerticalContentAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="确认后台密码（明文）" />
+                              <TextBlock x:Name="FirstBootConfirmationHint" Grid.Column="0" Text="再次输入密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                              <Button x:Name="FirstBootConfirmationToggle" Grid.Column="1" Content="显示" Style="{StaticResource Quiet}" FontSize="12" Padding="7,2" MinHeight="26" Margin="0,0,4,0" VerticalAlignment="Center" />
+                            </Grid>
+                          </Border>
                         </StackPanel>
                       </Grid>
                       <StackPanel x:Name="FirstBootBroadband" Margin="0,12,0,0" Visibility="Collapsed">
@@ -1537,20 +1563,30 @@
                           <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="10" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <StackPanel>
-                              <TextBlock Text="宽带账号" Margin="0,0,0,4" />
+                              <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock Text="宽带账号" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PppoeUserErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                              </StackPanel>
                               <Grid>
-                                <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" AutomationProperties.Name="运营商宽带账号"
+                                <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" Height="40" Padding="8,4" AutomationProperties.Name="运营商宽带账号"
                                          CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
                                 <TextBlock x:Name="PppoeUserHint" Text="运营商宽带账号" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
                               </Grid>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                              <TextBlock Text="拨号密码" Margin="0,0,0,4" />
-                              <Grid>
-                                <PasswordBox x:Name="PppoePassword" Style="{StaticResource InputField}" AutomationProperties.Name="运营商拨号密码"
-                                             CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
-                                <TextBlock x:Name="PppoePasswordHint" Text="运营商拨号密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
-                              </Grid>
+                              <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock Text="拨号密码" VerticalAlignment="Center" />
+                                <TextBlock x:Name="PppoePasswordErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                              </StackPanel>
+                              <Border x:Name="PppoePasswordBorder" Style="{StaticResource SearchField}" CornerRadius="6" BorderThickness="1" Height="40">
+                                <Grid>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                  <PasswordBox x:Name="PppoePassword" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" Padding="8,4,4,4" VerticalContentAlignment="Center" AutomationProperties.Name="运营商拨号密码" />
+                                  <TextBox x:Name="PppoePasswordVisible" Grid.Column="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" Padding="8,4,4,4" VerticalContentAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="运营商拨号密码（明文）" />
+                                  <TextBlock x:Name="PppoePasswordHint" Grid.Column="0" Text="运营商拨号密码" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
+                                  <Button x:Name="PppoePasswordToggle" Grid.Column="1" Content="显示" Style="{StaticResource Quiet}" FontSize="12" Padding="7,2" MinHeight="26" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                </Grid>
+                              </Border>
                             </StackPanel>
                           </Grid>
                           <TextBlock Text="拨号凭据会写入介质。上级光猫已拨号时，请关闭此选项。"
@@ -1561,12 +1597,6 @@
                         <CheckBox x:Name="FirstBootEth0Wan" Content="默认 eth0 为 Wan 口（单网口设备自动跳过以防失联）" Margin="0,0,0,6" />
                         <CheckBox x:Name="FirstBootHttps" Content="使用 https 访问后台（自签证书，校验成功后开启跳转）" />
                       </StackPanel>
-                      <Border Margin="0,12,0,0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="8" Padding="10,7">
-                        <DockPanel LastChildFill="True">
-                          <Button x:Name="GotoSshFromFirstBoot" DockPanel.Dock="Right" Content="前往 SSH 连接 →" Style="{StaticResource Quiet}" Foreground="{DynamicResource Accent}" Padding="8,2" MinHeight="26" FontSize="12.5" VerticalAlignment="Center" />
-                          <TextBlock Text="扩容、中文包、温度监控、Open-Box 与 OpenClash 需联网或交互校验，已统一迁移至「SSH 连接」页签执行。" Style="{StaticResource SecondaryText}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        </DockPanel>
-                      </Border>
                       <TextBlock x:Name="FirstBootFeedback" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,9,0,0" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
                   </StackPanel>
@@ -1637,7 +1667,6 @@
     </Grid>
 
     <DockPanel Grid.Row="2" Margin="28,0" LastChildFill="True">
-      <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="取消准备" Style="{StaticResource Quiet}" Margin="0,0,0,5" Visibility="Collapsed" />
       <TextBlock x:Name="CatalogStamp" DockPanel.Dock="Right" Style="{StaticResource SecondaryText}" VerticalAlignment="Center" Margin="16,0,0,5" />
       <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,9,5" />
       <TextBlock x:Name="StatusText" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,0,5" AutomationProperties.LiveSetting="Polite" />

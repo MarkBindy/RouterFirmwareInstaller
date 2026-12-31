@@ -98,13 +98,85 @@ namespace RouterFirmwareInstaller
                 .Select(octet => octet.ToString(CultureInfo.InvariantCulture)));
         }
 
+        internal static string ValidateAdminPassword(string password)
+        {
+            if (String.IsNullOrEmpty(password)) return null;
+            if (password.Length < 8 || Encoding.UTF8.GetByteCount(password) > 128 || password.Any(Char.IsControl))
+                return "后台密码需要至少 8 个字符，最多 128 个 UTF-8 字节，且不能包含控制字符。";
+            return null;
+        }
+
+        internal static string ValidateAddress(string cidr)
+        {
+            cidr = (cidr ?? "").Trim();
+            if (cidr.Length == 0) return null;
+
+            string[] parts = cidr.Split('/');
+            string[] octets = parts[0].Split('.');
+            int prefix = 24;
+            if (octets.Length != 4 || parts.Length > 2 || (parts.Length == 2 &&
+                (!Int32.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out prefix) || prefix < 1 || prefix > 30)))
+                return "请输入有效的 IPv4 地址和前缀，例如 192.168.8.1/24。";
+
+            uint ip = 0;
+            foreach (string part in octets)
+            {
+                byte octet;
+                if (!Byte.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out octet))
+                    return "请输入有效的 IPv4 地址，例如 192.168.8.1。";
+                ip = (ip << 8) | octet;
+            }
+            uint first = ip >> 24;
+            if (first == 0 || first == 127 || first >= 224 || (ip >> 16) == 0xA9FE)
+                return "该 IPv4 地址属于保留范围，请选择可用的局域网地址。";
+
+            uint netmask = UInt32.MaxValue << (32 - prefix);
+            uint broadcastOffset = ~netmask;
+            uint routerOffset = ip & broadcastOffset;
+            if (routerOffset == 0 || routerOffset == broadcastOffset)
+                return "管理地址不能使用网段的网络地址或广播地址。";
+            return null;
+        }
+
+        internal static string ValidatePppoeField(string value, string label)
+        {
+            if (String.IsNullOrEmpty(value)) return null;
+            if (value.Length != value.Trim().Length || value.Any(Char.IsWhiteSpace))
+                return label + "不能包含空格或换行，请检查是否误粘贴了空白字符。";
+            if (Encoding.UTF8.GetByteCount(value) > 128)
+                return label + "最多 128 个字节。";
+            if (!IsPrintableAsciiNoSpace(value))
+                return label + "仅支持可见英文/数字/符号（不支持中文或全角字符如 ＠、，）。";
+            return null;
+        }
+
+        private static bool IsPrintableAsciiNoSpace(string value)
+        {
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c < 0x21 || c > 0x7E) return false;
+            }
+            return true;
+        }
+
         internal void SetPppoe(string username, string broadbandPassword)
         {
-            if (String.IsNullOrWhiteSpace(username) || String.IsNullOrWhiteSpace(broadbandPassword))
+            bool userEmpty = String.IsNullOrEmpty(username);
+            bool pwdEmpty = String.IsNullOrEmpty(broadbandPassword);
+            if (userEmpty && pwdEmpty)
                 throw new FormatException("请填写运营商提供的宽带账号和拨号密码。");
-            if (Encoding.UTF8.GetByteCount(username) > 128 || Encoding.UTF8.GetByteCount(broadbandPassword) > 128 ||
-                username.Any(Char.IsControl) || broadbandPassword.Any(Char.IsControl))
-                throw new FormatException("宽带账号和密码每项最多 128 个 UTF-8 字节，不能包含控制字符。");
+
+            string userErr = ValidatePppoeField(username, "宽带账号");
+            if (userErr != null) throw new FormatException(userErr);
+            string pwdErr = ValidatePppoeField(broadbandPassword, "拨号密码");
+            if (pwdErr != null) throw new FormatException(pwdErr);
+
+            if (userEmpty)
+                throw new FormatException("请填写宽带账号。");
+            if (pwdEmpty)
+                throw new FormatException("请填写拨号密码。");
+
             pppoeUser = username;
             pppoePassword = broadbandPassword;
         }

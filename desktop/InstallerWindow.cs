@@ -116,6 +116,7 @@ namespace RouterFirmwareInstaller
         private readonly System.Text.StringBuilder sshSysInfoCaptureBuffer = new System.Text.StringBuilder();
         private SshDeviceStore sshDeviceStore;
         private SshDeviceItem activeSshDevice;
+        private bool isSshDeviceDialogOpen;
         private string activeSshSessionKey;
         private bool terminalAutoPasswordSent;
         private bool terminalAwaitingInitialAuth;
@@ -283,9 +284,16 @@ namespace RouterFirmwareInstaller
             }
             WireTextHint("FirstBootAddress", "FirstBootAddressHint");
             WireTextHint("PppoeUser", "PppoeUserHint");
-            WirePasswordHint("FirstBootPassword", "FirstBootPasswordHint");
-            WirePasswordHint("FirstBootConfirmation", "FirstBootConfirmationHint");
-            WirePasswordHint("PppoePassword", "PppoePasswordHint");
+            WirePasswordReveal("FirstBootPassword", "FirstBootPasswordVisible", "FirstBootPasswordHint", "FirstBootPasswordToggle");
+            WirePasswordReveal("FirstBootConfirmation", "FirstBootConfirmationVisible", "FirstBootConfirmationHint", "FirstBootConfirmationToggle");
+            WirePasswordReveal("PppoePassword", "PppoePasswordVisible", "PppoePasswordHint", "PppoePasswordToggle");
+            AttachThemedContextMenuByNames(
+                "SearchBox", "PluginSearchBox", "PluginCustomBox",
+                "FirstBootAddress", "FirstBootPassword", "FirstBootPasswordVisible",
+                "FirstBootConfirmation", "FirstBootConfirmationVisible",
+                "PppoeUser", "PppoePassword", "PppoePasswordVisible",
+                "SshHost", "SshPort", "SshUser",
+                "PluginSshHost", "PluginSshPort", "PluginSshUser");
             InitTerminalDrawer();
             Get<Button>("WinMinButton").Click += (sender, args) => Window.WindowState = WindowState.Minimized;
             Get<Button>("WinMaxButton").Click += (sender, args) => Window.WindowState = Window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -307,7 +315,40 @@ namespace RouterFirmwareInstaller
                     address.BringIntoView();
                 }
             };
-            Get<TextBox>("FirstBootAddress").TextChanged += (sender, args) => UpdateActions();
+            Get<TextBox>("FirstBootAddress").TextChanged += (sender, args) =>
+            {
+                var fbClear = Window.FindName("FirstBootAddressClearBtn") as Button;
+                if (fbClear != null)
+                    fbClear.Visibility = string.IsNullOrEmpty(Get<TextBox>("FirstBootAddress").Text) ? Visibility.Collapsed : Visibility.Visible;
+                UpdateActions();
+            };
+            var fbClearBtn = Window.FindName("FirstBootAddressClearBtn") as Button;
+            if (fbClearBtn != null)
+            {
+                fbClearBtn.Click += (sender, args) =>
+                {
+                    var addrBox = Get<TextBox>("FirstBootAddress");
+                    addrBox.Text = "";
+                    addrBox.Focus();
+                };
+            }
+            var fbGwBtn = Window.FindName("FirstBootFillGatewayBtn") as Button;
+            if (fbGwBtn != null)
+            {
+                fbGwBtn.Click += (sender, args) =>
+                {
+                    string gw = NetworkGatewayHelper.GetPrimaryIpv4Gateway();
+                    if (string.IsNullOrEmpty(gw))
+                    {
+                        SetInlineFieldHint("FirstBootAddressErr", "未检测到活动网关", "Accent");
+                        return;
+                    }
+                    var addrBox = Get<TextBox>("FirstBootAddress");
+                    addrBox.Text = gw + "/24";
+                    addrBox.Focus();
+                    addrBox.CaretIndex = addrBox.Text.Length;
+                };
+            }
             Get<PasswordBox>("FirstBootPassword").PasswordChanged += (sender, args) => UpdateActions();
             Get<PasswordBox>("FirstBootConfirmation").PasswordChanged += (sender, args) => UpdateActions();
             var pppoe = Get<CheckBox>("FirstBootPppoe");
@@ -325,7 +366,6 @@ namespace RouterFirmwareInstaller
             Get<CheckBox>("FirstBootEth0Wan").Unchecked += (sender, args) => UpdateActions();
             Get<CheckBox>("FirstBootHttps").Checked += (sender, args) => UpdateActions();
             Get<CheckBox>("FirstBootHttps").Unchecked += (sender, args) => UpdateActions();
-            Get<Button>("GotoSshFromFirstBoot").Click += (sender, args) => { Get<RadioButton>("SshModeTab").IsChecked = true; };
             download.Click += async (sender, args) => await PrepareAsync(null);
             import.Click += async (sender, args) =>
             {
@@ -492,17 +532,222 @@ namespace RouterFirmwareInstaller
             FirstBootSettings settings;
             string problem;
             bool valid = TryReadFirstBoot(out settings, out problem);
+            string pwd = Get<PasswordBox>("FirstBootPassword").Password;
+            string confirm = Get<PasswordBox>("FirstBootConfirmation").Password;
+            bool waitingConfirm = !valid && !string.IsNullOrEmpty(pwd) && string.IsNullOrEmpty(confirm) && problem == "两次输入的后台密码不一致。";
             bool expanded = Get<StackPanel>("FirstBootFields").Visibility == Visibility.Visible;
             var toggle = Get<Button>("FirstBootToggle");
-            toggle.Content = expanded ? "首次启动设置　收起" :
-                !valid ? "首次启动设置　需要修改" : settings != null ? "首次启动设置　已填写" :
-                FirstBootImage.SupportsPppoe(Image) ? "首次启动设置 · 内网与宽带拨号" : "首次启动设置 · 内网地址与密码";
-            System.Windows.Automation.AutomationProperties.SetName(toggle, toggle.Content.ToString());
+            var toggleTitle = Window.FindName("FirstBootToggleTitle") as TextBlock;
+            var statusBadge = Window.FindName("FirstBootStatusBadge") as Border;
+            var statusText = Window.FindName("FirstBootStatusText") as TextBlock;
+            string autoLabel;
+            if (expanded)
+            {
+                if (toggleTitle != null) toggleTitle.Text = "首次启动设置　收起";
+                if (statusBadge != null) { statusBadge.Visibility = Visibility.Collapsed; statusBadge.ToolTip = null; }
+                autoLabel = "收起首次启动设置";
+            }
+            else
+            {
+                if (toggleTitle != null) toggleTitle.Text = "首次启动设置";
+                if (statusBadge != null && statusText != null)
+                {
+                    statusBadge.Visibility = Visibility.Visible;
+                    if (!valid && !waitingConfirm)
+                    {
+                        statusBadge.SetResourceReference(Border.BackgroundProperty, "Error");
+                        statusBadge.Padding = new Thickness(8, 2, 8, 2);
+                        statusBadge.ToolTip = problem;
+                        statusText.SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
+                        statusText.Text = "需要修改";
+                        autoLabel = "首次启动设置 需要修改：" + problem;
+                    }
+                    else if (waitingConfirm)
+                    {
+                        statusBadge.SetResourceReference(Border.BackgroundProperty, "Accent");
+                        statusBadge.Padding = new Thickness(8, 2, 8, 2);
+                        statusBadge.ToolTip = "请再次输入后台密码以确认。";
+                        statusText.SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
+                        statusText.Text = "待确认密码";
+                        autoLabel = "首次启动设置 待确认密码";
+                    }
+                    else if (settings != null)
+                    {
+                        statusBadge.SetResourceReference(Border.BackgroundProperty, "ReadySurface");
+                        statusBadge.Padding = new Thickness(8, 2, 8, 2);
+                        statusBadge.ToolTip = FirstBootSummary(settings);
+                        statusText.SetResourceReference(TextBlock.ForegroundProperty, "Success");
+                        statusText.Text = "已填写";
+                        autoLabel = "首次启动设置 已填写";
+                    }
+                    else
+                    {
+                        statusBadge.Background = Brushes.Transparent;
+                        statusBadge.Padding = new Thickness(0, 2, 0, 2);
+                        statusBadge.ToolTip = null;
+                        statusText.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                        string subtitle = FirstBootImage.SupportsPppoe(Image) ? "· 内网与宽带拨号" : "· 内网地址与密码";
+                        statusText.Text = subtitle;
+                        autoLabel = "首次启动设置 " + subtitle;
+                    }
+                }
+                else
+                {
+                    autoLabel = "展开首次启动设置";
+                }
+            }
+            System.Windows.Automation.AutomationProperties.SetName(toggle, autoLabel);
             var feedback = Label("FirstBootFeedback");
-            feedback.SetResourceReference(TextBlock.ForegroundProperty, valid ? (settings == null ? "Muted" : "Success") : "Error");
-            feedback.Text = !valid ? problem : settings == null ? "留空的项目使用固件默认值。密码在本机转成带盐哈希。" :
-                FirstBootSummary(settings);
+            if (waitingConfirm)
+            {
+                feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                feedback.Text = "请再次输入后台密码以确认。";
+            }
+            else
+            {
+                feedback.SetResourceReference(TextBlock.ForegroundProperty, valid ? (settings == null ? "Muted" : "Success") : "Error");
+                feedback.Text = !valid ? problem : settings == null ? "留空的项目使用固件默认值。密码在本机转成带盐哈希。" :
+                    FirstBootSummary(settings);
+            }
+            UpdateFirstBootFieldBorders();
             return valid;
+        }
+
+        private void SetValidationBorder(FrameworkElement target, string state)
+        {
+            if (target == null) return;
+            DependencyProperty prop = target is Border ? Border.BorderBrushProperty : Control.BorderBrushProperty;
+            if (state == "error")
+                target.SetResourceReference(prop, "Error");
+            else if (state == "waiting")
+                target.SetResourceReference(prop, "Accent");
+            else if (state == "ok")
+                target.SetResourceReference(prop, "Success");
+            else
+                target.ClearValue(prop);
+        }
+
+        private void SetInlineFieldHint(string name, string text, string brushKey)
+        {
+            var tb = Window.FindName(name) as TextBlock;
+            if (tb == null) return;
+            if (string.IsNullOrEmpty(text))
+            {
+                tb.Text = "";
+                tb.ToolTip = null;
+                tb.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                tb.Text = text;
+                tb.ToolTip = text;
+                tb.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+                tb.Visibility = Visibility.Visible;
+            }
+        }
+
+        private static string ShortFieldError(string fullError)
+        {
+            if (string.IsNullOrEmpty(fullError)) return "";
+            if (fullError.Contains("至少 8 个字符")) return "需 8–128 字节，无控制字符";
+            if (fullError.Contains("不能包含空格")) return "不能含空格或换行";
+            if (fullError.Contains("最多 128 个字节")) return "超出 128 字节";
+            if (fullError.Contains("不支持中文")) return "不支持中文或全角";
+            if (fullError.Contains("保留范围")) return "属于保留地址";
+            if (fullError.Contains("网络地址或广播地址")) return "不能用网络/广播地址";
+            if (fullError.Contains("有效的 IPv4")) return "IPv4 格式无效";
+            return fullError;
+        }
+
+        private void UpdateFirstBootFieldBorders()
+        {
+            var addrBox = Window.FindName("FirstBootAddress") as TextBox;
+            var addrBorder = Window.FindName("FirstBootAddressBorder") as Border;
+            var pwdBox = Window.FindName("FirstBootPassword") as PasswordBox;
+            var confirmBox = Window.FindName("FirstBootConfirmation") as PasswordBox;
+            var pwdBorder = Window.FindName("FirstBootPasswordBorder") as Border;
+            var confirmBorder = Window.FindName("FirstBootConfirmationBorder") as Border;
+            var pppoeCheck = Window.FindName("FirstBootPppoe") as CheckBox;
+            var pppoeUserBox = Window.FindName("PppoeUser") as TextBox;
+            var pppoePwdBox = Window.FindName("PppoePassword") as PasswordBox;
+            var pppoePwdBorder = Window.FindName("PppoePasswordBorder") as Border;
+
+            string addr = addrBox != null ? addrBox.Text : "";
+            string addrErr = string.IsNullOrEmpty(addr.Trim()) ? null : FirstBootSettings.ValidateAddress(addr);
+            string addrState = string.IsNullOrEmpty(addr.Trim()) ? "default" : (addrErr == null ? "ok" : "error");
+            SetValidationBorder(addrBorder, addrState);
+            SetInlineFieldHint("FirstBootAddressErr", addrErr != null ? ShortFieldError(addrErr) : null, "Error");
+
+            string pwd = pwdBox != null ? pwdBox.Password : "";
+            string confirm = confirmBox != null ? confirmBox.Password : "";
+            if (string.IsNullOrEmpty(pwd) && !string.IsNullOrEmpty(confirm) && confirmBox != null)
+            {
+                confirmBox.Clear();
+                confirm = "";
+            }
+            if (confirmBorder != null) confirmBorder.IsEnabled = !string.IsNullOrEmpty(pwd);
+            string pwdErr = FirstBootSettings.ValidateAdminPassword(pwd);
+            string pwdState;
+            string confirmState;
+            if (string.IsNullOrEmpty(pwd))
+            {
+                pwdState = "default";
+                confirmState = "default";
+                SetInlineFieldHint("FirstBootPasswordErr", null, "Muted");
+                SetInlineFieldHint("FirstBootConfirmationErr", null, "Muted");
+            }
+            else
+            {
+                pwdState = pwdErr == null ? "ok" : "error";
+                SetInlineFieldHint("FirstBootPasswordErr", pwdErr != null ? ShortFieldError(pwdErr) : null, "Error");
+                if (string.IsNullOrEmpty(confirm))
+                {
+                    confirmState = "waiting";
+                    SetInlineFieldHint("FirstBootConfirmationErr", "请再输一次", "Accent");
+                }
+                else if (confirm != pwd)
+                {
+                    confirmState = "error";
+                    SetInlineFieldHint("FirstBootConfirmationErr", "两次不一致", "Error");
+                }
+                else
+                {
+                    confirmState = pwdErr == null ? "ok" : "error";
+                    SetInlineFieldHint("FirstBootConfirmationErr", null, "Muted");
+                }
+            }
+            SetValidationBorder(pwdBorder, pwdState);
+            SetValidationBorder(confirmBorder, confirmState);
+
+            bool pppoeEnabled = FirstBootImage.SupportsPppoe(Image) && pppoeCheck != null && pppoeCheck.IsChecked == true;
+            if (!pppoeEnabled)
+            {
+                if (pppoePwdBorder != null) pppoePwdBorder.IsEnabled = false;
+                SetValidationBorder(pppoeUserBox, "default");
+                SetValidationBorder(pppoePwdBorder, "default");
+                SetInlineFieldHint("PppoeUserErr", null, "Muted");
+                SetInlineFieldHint("PppoePasswordErr", null, "Muted");
+            }
+            else
+            {
+                string u = pppoeUserBox != null ? pppoeUserBox.Text : "";
+                string p = pppoePwdBox != null ? pppoePwdBox.Password : "";
+                if (pppoePwdBorder != null) pppoePwdBorder.IsEnabled = !string.IsNullOrEmpty(u);
+                string uErr = FirstBootSettings.ValidatePppoeField(u, "宽带账号");
+                string pErr = FirstBootSettings.ValidatePppoeField(p, "拨号密码");
+                string uState = string.IsNullOrEmpty(u) ? (string.IsNullOrEmpty(p) ? "default" : "waiting") : (uErr == null ? "ok" : "error");
+                string pState = string.IsNullOrEmpty(u) ? "default" : (string.IsNullOrEmpty(p) ? "waiting" : (pErr == null ? "ok" : "error"));
+                SetValidationBorder(pppoeUserBox, uState);
+                SetValidationBorder(pppoePwdBorder, pState);
+                SetInlineFieldHint("PppoeUserErr",
+                    !string.IsNullOrEmpty(u) ? (uErr != null ? ShortFieldError(uErr) : null) :
+                    (!string.IsNullOrEmpty(p) ? "请填写账号" : null),
+                    !string.IsNullOrEmpty(u) ? "Error" : "Accent");
+                SetInlineFieldHint("PppoePasswordErr",
+                    string.IsNullOrEmpty(u) ? null :
+                    (!string.IsNullOrEmpty(p) ? (pErr != null ? ShortFieldError(pErr) : null) : "请填写密码"),
+                    !string.IsNullOrEmpty(p) ? "Error" : "Accent");
+            }
         }
 
         private static string FirstBootSummary(FirstBootSettings settings)
@@ -961,21 +1206,21 @@ namespace RouterFirmwareInstaller
             }
             else if (id == "slate")
             {
-                canvas = "#111A1B"; panel = "#172325"; inset = "#1C2B2D"; editorSurface = "#1C2B2D"; inkHex = "#E6F2F0"; mutedHex = "#94ABA8";
+                canvas = "#111A1B"; panel = "#172325"; inset = "#1C2B2D"; editorSurface = "#283B3F"; inkHex = "#E6F2F0"; mutedHex = "#94ABA8";
                 stroke = "#283B3E"; controlStroke = "#47666B"; acc = "#76E3CA"; accHover = "#98ECD8"; accPress = "#55CFAF";
                 onAcc = "#0C1A17"; hover = "#213639"; hoverStroke = "#4D8E84"; pressed = "#284448"; sel = "#1E3A38"; selStroke = "#54B5A0";
                 dis = "#182426"; readyBg = "#17352D"; err = "#FF8B84"; ok = "#6CE5B6";
             }
             else if (id == "aurora")
             {
-                canvas = "#13111E"; panel = "#1A1728"; inset = "#221E34"; editorSurface = "#221E34"; inkHex = "#EEEAF9"; mutedHex = "#A299BD";
+                canvas = "#13111E"; panel = "#1A1728"; inset = "#221E34"; editorSurface = "#312B4A"; inkHex = "#EEEAF9"; mutedHex = "#A299BD";
                 stroke = "#322B4A"; controlStroke = "#5A4F7D"; acc = "#CFA8FF"; accHover = "#DFC4FF"; accPress = "#B684F5";
                 onAcc = "#1A102B"; hover = "#2A2442"; hoverStroke = "#7D66B0"; pressed = "#352D54"; sel = "#2E254B"; selStroke = "#9A7CE0";
                 dis = "#1D192B"; readyBg = "#1C3530"; err = "#FF8B9A"; ok = "#74E2B8";
             }
             else if (id == "midnight")
             {
-                canvas = "#11161F"; panel = "#18202C"; inset = "#1E2836"; editorSurface = "#1E2836"; inkHex = "#E6EDF7"; mutedHex = "#96A5BA";
+                canvas = "#11161F"; panel = "#18202C"; inset = "#1E2836"; editorSurface = "#2B394D"; inkHex = "#E6EDF7"; mutedHex = "#96A5BA";
                 stroke = "#2A3648"; controlStroke = "#495B75"; acc = "#8AB4FF"; accHover = "#A8C7FF"; accPress = "#6C9DF5";
                 onAcc = "#0E1726"; hover = "#243247"; hoverStroke = "#5576A8"; pressed = "#2C3E57"; sel = "#21324B"; selStroke = "#5C83BF";
                 dis = "#1A222E"; readyBg = "#16332D"; err = "#FF8A80"; ok = "#6FE0B3";
@@ -1278,6 +1523,65 @@ namespace RouterFirmwareInstaller
             box.PasswordChanged += (sender, args) =>
             {
                 hint.Visibility = string.IsNullOrEmpty(box.Password) ? Visibility.Visible : Visibility.Collapsed;
+            };
+        }
+
+        private void WirePasswordReveal(string pwdName, string textName, string hintName, string toggleName)
+        {
+            var pwdBox = (PasswordBox)Window.FindName(pwdName);
+            var textBox = (TextBox)Window.FindName(textName);
+            var hint = (TextBlock)Window.FindName(hintName);
+            var toggle = (Button)Window.FindName(toggleName);
+            if (pwdBox == null || textBox == null || hint == null || toggle == null) return;
+            bool showing = false;
+            bool syncing = false;
+            Action updateHint = delegate
+            {
+                string cur = showing ? textBox.Text : pwdBox.Password;
+                hint.Visibility = string.IsNullOrEmpty(cur) ? Visibility.Visible : Visibility.Collapsed;
+            };
+            updateHint();
+            pwdBox.PasswordChanged += (sender, args) =>
+            {
+                if (syncing) return;
+                syncing = true;
+                textBox.Text = pwdBox.Password;
+                syncing = false;
+                updateHint();
+            };
+            textBox.TextChanged += (sender, args) =>
+            {
+                if (syncing) return;
+                syncing = true;
+                pwdBox.Password = textBox.Text;
+                syncing = false;
+                updateHint();
+            };
+            toggle.Click += (sender, args) =>
+            {
+                showing = !showing;
+                if (showing)
+                {
+                    syncing = true;
+                    textBox.Text = pwdBox.Password;
+                    syncing = false;
+                    pwdBox.Visibility = Visibility.Collapsed;
+                    textBox.Visibility = Visibility.Visible;
+                    toggle.Content = "隐藏";
+                    textBox.Focus();
+                    textBox.CaretIndex = textBox.Text.Length;
+                }
+                else
+                {
+                    syncing = true;
+                    pwdBox.Password = textBox.Text;
+                    syncing = false;
+                    textBox.Visibility = Visibility.Collapsed;
+                    pwdBox.Visibility = Visibility.Visible;
+                    toggle.Content = "显示";
+                    pwdBox.Focus();
+                }
+                updateHint();
             };
         }
 
@@ -1682,6 +1986,16 @@ namespace RouterFirmwareInstaller
             Show("TerminalDrawer", true);
         }
 
+        private void AttachThemedContextMenuByNames(params string[] names)
+        {
+            if (names == null) return;
+            for (int i = 0; i < names.Length; i++)
+            {
+                var fe = Window.FindName(names[i]) as FrameworkElement;
+                if (fe != null) fe.ContextMenu = BuildThemedTextContextMenu();
+            }
+        }
+
         private ContextMenu BuildThemedTextContextMenu()
         {
             var menu = new ContextMenu();
@@ -1704,6 +2018,17 @@ namespace RouterFirmwareInstaller
             var sep = new Separator();
             if (sepStyle != null) sep.Style = sepStyle;
 
+            paste.Click += (s, a) =>
+            {
+                var pb = menu.PlacementTarget as PasswordBox;
+                if (pb != null) { pb.Paste(); a.Handled = true; }
+            };
+            selectAll.Click += (s, a) =>
+            {
+                var pb = menu.PlacementTarget as PasswordBox;
+                if (pb != null) { pb.SelectAll(); a.Handled = true; }
+            };
+
             menu.Items.Add(cut);
             menu.Items.Add(copy);
             menu.Items.Add(paste);
@@ -1711,8 +2036,22 @@ namespace RouterFirmwareInstaller
             menu.Items.Add(selectAll);
             menu.Opened += (s, a) =>
             {
+                var pb = menu.PlacementTarget as PasswordBox;
+                if (pb != null)
+                {
+                    cut.Visibility = Visibility.Collapsed;
+                    copy.Visibility = Visibility.Collapsed;
+                    paste.Visibility = Visibility.Visible;
+                    selectAll.Visibility = Visibility.Visible;
+                    paste.Command = null;
+                    selectAll.Command = null;
+                    return;
+                }
+                paste.Command = ApplicationCommands.Paste;
+                selectAll.Command = ApplicationCommands.SelectAll;
                 var target = menu.PlacementTarget as System.Windows.Controls.Primitives.TextBoxBase;
                 bool readOnly = (target != null && target.IsReadOnly);
+                copy.Visibility = Visibility.Visible;
                 cut.Visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
                 paste.Visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
             };
@@ -3016,12 +3355,12 @@ namespace RouterFirmwareInstaller
             var card = new Border
             {
                 CornerRadius = new CornerRadius(14),
-                BorderThickness = new Thickness(2),
+                BorderThickness = new Thickness(1),
                 Padding = new Thickness(20, 18, 20, 16),
                 Margin = new Thickness(12)
             };
             card.SetResourceReference(Border.BackgroundProperty, "Panel");
-            card.SetResourceReference(Border.BorderBrushProperty, isDanger ? "Error" : "Accent");
+            card.SetResourceReference(Border.BorderBrushProperty, isDanger ? "Error" : "Stroke");
 
             var root = new StackPanel();
             var titleBlock = new TextBlock
@@ -4308,13 +4647,17 @@ namespace RouterFirmwareInstaller
             if (lanIp.Length > 0)
             {
                 sb.Append("CUR_IP=$(uci -q get network.lan.ipaddr || echo '未设置')\n");
-                sb.Append("if [ \"$CUR_IP\" = '").Append(lanIp).Append("' ]; then\n");
+                sb.Append("CUR_IP_FIRST=\"${CUR_IP%% *}\"\n");
+                sb.Append("CUR_IP_BARE=\"${CUR_IP_FIRST%%/*}\"\n");
+                sb.Append("if [ \"$CUR_IP_BARE\" = '").Append(lanIp).Append("' ]; then\n");
                 sb.Append("  echo \"[SKIP] LAN IP 已是 $CUR_IP，无需重复修改\"\n");
                 sb.Append("else\n");
                 sb.Append("  echo \"[CHECK] 当前 LAN IP: $CUR_IP  计划修改为: ").Append(lanIp).Append("\"\n");
                 sb.Append("  if [ \"$DRY\" = 0 ]; then\n");
                 sb.Append("    [ -f /etc/config/network.rfi.bak ] || cp -f /etc/config/network /etc/config/network.rfi.bak 2>/dev/null || true\n");
-                sb.Append("    uci set network.lan.ipaddr='").Append(lanIp).Append("' && uci commit network && NET_CHG=1 && echo '[OK] 已保存新 LAN IP（重启网络后生效；撤销: cp -f /etc/config/network.rfi.bak /etc/config/network）'\n");
+                sb.Append("    NEW_UCI_IP='").Append(lanIp).Append("'\n");
+                sb.Append("    case \"$CUR_IP_FIRST\" in */*) [ -z \"$(uci -q get network.lan.netmask || echo '')\" ] && NEW_UCI_IP='").Append(lanIp).Append("/'\"${CUR_IP_FIRST#*/}\" ;; esac\n");
+                sb.Append("    uci set network.lan.ipaddr=\"$NEW_UCI_IP\" && uci commit network && NET_CHG=1 && echo \"[OK] 已保存新 LAN IP: $NEW_UCI_IP（重启网络后生效；撤销: cp -f /etc/config/network.rfi.bak /etc/config/network）\"\n");
                 sb.Append("  fi\n");
                 sb.Append("fi\n");
             }
@@ -4599,9 +4942,19 @@ namespace RouterFirmwareInstaller
                 }));
                 deviceList.MouseDoubleClick += (s, a) =>
                 {
-                    var d = deviceList.SelectedItem as SshDeviceItem;
+                    a.Handled = true;
+                    DependencyObject src = a.OriginalSource as DependencyObject;
+                    ListBoxItem hitItem = null;
+                    while (src != null && src != deviceList)
+                    {
+                        hitItem = src as ListBoxItem;
+                        if (hitItem != null) break;
+                        src = VisualTreeHelper.GetParent(src);
+                    }
+                    var d = hitItem != null ? hitItem.DataContext as SshDeviceItem : null;
                     if (d != null)
                     {
+                        deviceList.SelectedItem = d;
                         string targetKey = MakeSshSessionKey(d.User, d.Host, d.Port);
                         if (terminalSession != null && terminalSession.IsRunning)
                         {
@@ -4629,10 +4982,10 @@ namespace RouterFirmwareInstaller
             {
                 deviceHost.MouseLeftButtonDown += (s, a) =>
                 {
-                    if (a.ClickCount == 2 && (deviceList == null || deviceList.SelectedItem == null || a.OriginalSource == deviceHost))
+                    if (a.ClickCount == 2 && !a.Handled && a.OriginalSource == deviceHost)
                     {
-                        OpenAddOrEditSshDevice(null);
                         a.Handled = true;
+                        OpenAddOrEditSshDevice(null);
                     }
                 };
             }
@@ -5442,7 +5795,17 @@ namespace RouterFirmwareInstaller
 
         private void OpenAddOrEditSshDevice(SshDeviceItem existing)
         {
-            SshDeviceItem saved = ShowSshDeviceDialog(existing);
+            if (isSshDeviceDialogOpen) return;
+            SshDeviceItem saved;
+            isSshDeviceDialogOpen = true;
+            try
+            {
+                saved = ShowSshDeviceDialog(existing);
+            }
+            finally
+            {
+                isSshDeviceDialogOpen = false;
+            }
             if (saved == null) return;
             if (existing == null)
             {
@@ -5499,50 +5862,311 @@ namespace RouterFirmwareInstaller
             title.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
             sp.Children.Add(title);
 
-            Action<string, FrameworkElement> addField = delegate(string labelText, FrameworkElement input)
+            Func<string, FrameworkElement, TextBlock> addField = delegate(string labelText, FrameworkElement input)
             {
-                var lbl = new TextBlock { Text = labelText, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) };
+                var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+                var lbl = new TextBlock { Text = labelText, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
                 lbl.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-                sp.Children.Add(lbl);
+                var hintTb = new TextBlock
+                {
+                    FontSize = 11.5,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Visibility = Visibility.Collapsed
+                };
+                headerRow.Children.Add(lbl);
+                headerRow.Children.Add(hintTb);
+                sp.Children.Add(headerRow);
                 input.Margin = new Thickness(0, 0, 0, 10);
                 sp.Children.Add(input);
+                return hintTb;
             };
 
-            var tbName = new TextBox { Text = isEdit ? (existing.Name ?? "") : "", Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            tbName.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField("设备名称", tbName);
+            Action<TextBlock, string, string> setRowHint = delegate(TextBlock tb, string msg, string brushKey)
+            {
+                if (tb == null) return;
+                if (string.IsNullOrEmpty(msg))
+                {
+                    tb.Text = "";
+                    tb.ToolTip = null;
+                    tb.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    tb.Text = msg;
+                    tb.ToolTip = msg;
+                    tb.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+                    tb.Visibility = Visibility.Visible;
+                }
+            };
 
-            var tbHost = new TextBox { Text = isEdit ? (existing.Host ?? "") : "", Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            tbHost.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField("主机或 IP 地址", tbHost);
+            var tbName = new TextBox { Text = isEdit ? (existing.Name ?? "") : "", Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4) };
+            tbName.SetResourceReference(FrameworkElement.StyleProperty, "TerminalEditorInput");
+            var namePlaceholder = new TextBlock
+            {
+                Text = "留空默认使用主机地址",
+                FontSize = 12.5,
+                Margin = new Thickness(10, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Visibility = string.IsNullOrEmpty(tbName.Text) ? Visibility.Visible : Visibility.Collapsed
+            };
+            namePlaceholder.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var nameGrid = new Grid();
+            nameGrid.Children.Add(tbName);
+            nameGrid.Children.Add(namePlaceholder);
+            tbName.TextChanged += (s, a) => { namePlaceholder.Visibility = string.IsNullOrEmpty(tbName.Text) ? Visibility.Visible : Visibility.Collapsed; };
+            var nameHint = addField("设备名称", nameGrid);
 
-            var tbUser = new TextBox { Text = isEdit ? (existing.User ?? "root") : "root", Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            tbUser.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField("SSH 用户名", tbUser);
+            var tbHost = new TextBox { Text = isEdit ? (existing.Host ?? "") : "", Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4) };
+            tbHost.SetResourceReference(FrameworkElement.StyleProperty, "TerminalEditorInput");
+            var hostRow = new Grid();
+            hostRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hostRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(tbHost, 0);
+            var hostGwBtn = new Button { Content = "当前网关", Height = 32, MinHeight = 32, Padding = new Thickness(8, 0, 8, 0), FontSize = 12, Margin = new Thickness(6, 0, 0, 0), ToolTip = "填入当前活动网卡的 IPv4 默认网关" };
+            hostGwBtn.SetResourceReference(FrameworkElement.StyleProperty, "Quiet");
+            Grid.SetColumn(hostGwBtn, 1);
+            hostRow.Children.Add(tbHost);
+            hostRow.Children.Add(hostGwBtn);
+            var hostHint = addField("主机或 IP 地址", hostRow);
+            hostGwBtn.Click += (s, a) =>
+            {
+                string gw = NetworkGatewayHelper.GetPrimaryIpv4Gateway();
+                if (string.IsNullOrEmpty(gw))
+                {
+                    setRowHint(hostHint, "未检测到活动网关", "Accent");
+                    return;
+                }
+                tbHost.Text = gw;
+                tbHost.Focus();
+                tbHost.CaretIndex = tbHost.Text.Length;
+            };
 
-            var tbPort = new TextBox { Text = isEdit ? existing.Port.ToString() : "22", MaxLength = 5, Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            tbPort.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField("端口", tbPort);
+            var tbUser = new TextBox { Text = isEdit ? (existing.User ?? "root") : "root", Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4) };
+            tbUser.SetResourceReference(FrameworkElement.StyleProperty, "TerminalEditorInput");
+            var userPlaceholder = new TextBlock
+            {
+                Text = "留空默认 root",
+                FontSize = 12.5,
+                Margin = new Thickness(10, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Visibility = string.IsNullOrEmpty(tbUser.Text) ? Visibility.Visible : Visibility.Collapsed
+            };
+            userPlaceholder.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var userGrid = new Grid();
+            userGrid.Children.Add(tbUser);
+            userGrid.Children.Add(userPlaceholder);
+            tbUser.TextChanged += (s, a) => { userPlaceholder.Visibility = string.IsNullOrEmpty(tbUser.Text) ? Visibility.Visible : Visibility.Collapsed; };
+            var userHint = addField("SSH 用户名", userGrid);
 
-            var pwdBox = new PasswordBox { Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            pwdBox.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField(isEdit && existing.HasSavedPassword ? "登录密码（已记住，留空保留原密码）" : "登录密码（可选，也可连接时再输入）", pwdBox);
+            var tbPort = new TextBox { Text = isEdit ? existing.Port.ToString() : "22", MaxLength = 5, Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4) };
+            tbPort.SetResourceReference(FrameworkElement.StyleProperty, "TerminalEditorInput");
+            var portHint = addField("端口", tbPort);
 
-            var chkRemember = new CheckBox
+            var pwdBorder = new Border { CornerRadius = new CornerRadius(8), Height = 32, MinHeight = 32 };
+            pwdBorder.SetResourceReference(Border.BackgroundProperty, "EditorSurface");
+            var pwdGrid = new Grid();
+            pwdGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pwdGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var pwdBox = new PasswordBox { Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 4, 4), VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+            pwdBox.SetResourceReference(Control.ForegroundProperty, "Ink");
+            var pwdVisibleBox = new TextBox { Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 4, 4), VerticalContentAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
+            pwdVisibleBox.SetResourceReference(Control.ForegroundProperty, "Ink");
+            pwdVisibleBox.SetResourceReference(TextBoxBase.CaretBrushProperty, "Accent");
+            pwdVisibleBox.SetResourceReference(TextBoxBase.SelectionBrushProperty, "HoverStroke");
+            var pwdHint = new TextBlock
+            {
+                Text = isEdit && existing.HasSavedPassword ? "已记住，留空保留原密码" : "可选，也可连接时再输入",
+                FontSize = 12.5,
+                Margin = new Thickness(10, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            pwdHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var pwdToggleBtn = new Button { Content = "显示", FontSize = 12, Padding = new Thickness(8, 2, 8, 2), MinHeight = 24, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            pwdToggleBtn.SetResourceReference(FrameworkElement.StyleProperty, "Quiet");
+            Grid.SetColumn(pwdBox, 0);
+            Grid.SetColumn(pwdVisibleBox, 0);
+            Grid.SetColumn(pwdHint, 0);
+            Grid.SetColumn(pwdToggleBtn, 1);
+            pwdGrid.Children.Add(pwdBox);
+            pwdGrid.Children.Add(pwdVisibleBox);
+            pwdGrid.Children.Add(pwdHint);
+            pwdGrid.Children.Add(pwdToggleBtn);
+            pwdBorder.Child = pwdGrid;
+            bool showingPwd = false;
+            bool syncingPwd = false;
+            CheckBox chkRemember = null;
+            Action updatePwdHint = delegate
+            {
+                string cur = showingPwd ? pwdVisibleBox.Text : pwdBox.Password;
+                pwdHint.Visibility = string.IsNullOrEmpty(cur) ? Visibility.Visible : Visibility.Collapsed;
+                if (chkRemember != null)
+                {
+                    bool canRemember = !string.IsNullOrEmpty(cur) || (isEdit && existing.HasSavedPassword);
+                    chkRemember.IsEnabled = canRemember;
+                    if (!canRemember) chkRemember.IsChecked = false;
+                }
+            };
+            pwdBox.PasswordChanged += (s, a) =>
+            {
+                if (syncingPwd) return;
+                syncingPwd = true;
+                pwdVisibleBox.Text = pwdBox.Password;
+                syncingPwd = false;
+                updatePwdHint();
+            };
+            pwdVisibleBox.TextChanged += (s, a) =>
+            {
+                if (syncingPwd) return;
+                syncingPwd = true;
+                pwdBox.Password = pwdVisibleBox.Text;
+                syncingPwd = false;
+                updatePwdHint();
+            };
+            pwdToggleBtn.Click += (s, a) =>
+            {
+                showingPwd = !showingPwd;
+                if (showingPwd)
+                {
+                    syncingPwd = true;
+                    pwdVisibleBox.Text = pwdBox.Password;
+                    syncingPwd = false;
+                    pwdBox.Visibility = Visibility.Collapsed;
+                    pwdVisibleBox.Visibility = Visibility.Visible;
+                    pwdToggleBtn.Content = "隐藏";
+                    pwdVisibleBox.Focus();
+                    pwdVisibleBox.CaretIndex = pwdVisibleBox.Text.Length;
+                }
+                else
+                {
+                    syncingPwd = true;
+                    pwdBox.Password = pwdVisibleBox.Text;
+                    syncingPwd = false;
+                    pwdVisibleBox.Visibility = Visibility.Collapsed;
+                    pwdBox.Visibility = Visibility.Visible;
+                    pwdToggleBtn.Content = "显示";
+                    pwdBox.Focus();
+                }
+                updatePwdHint();
+            };
+            addField("登录密码", pwdBorder);
+
+            chkRemember = new CheckBox
             {
                 Content = "记住登录密码（使用 Windows DPAPI 当前用户加密保存）",
                 IsChecked = isEdit && existing.RememberPassword,
                 Margin = new Thickness(0, 0, 0, 10)
             };
             sp.Children.Add(chkRemember);
+            updatePwdHint();
 
-            var tbKey = new TextBox { Text = isEdit ? (existing.PrivateKeyPath ?? "") : "", Height = 32, Padding = new Thickness(8, 4, 8, 4) };
-            tbKey.SetResourceReference(FrameworkElement.StyleProperty, "InputField");
-            addField("私钥文件路径（可选，免密登录）", tbKey);
+            var tbKey = new TextBox { Text = isEdit ? (existing.PrivateKeyPath ?? "") : "", Height = 32, MinHeight = 32, Padding = new Thickness(8, 4, 8, 4) };
+            tbKey.SetResourceReference(FrameworkElement.StyleProperty, "TerminalEditorInput");
+            var keyHint = addField("私钥文件路径（可选，免密登录）", tbKey);
+            tbName.ContextMenu = BuildThemedTextContextMenu();
+            tbHost.ContextMenu = BuildThemedTextContextMenu();
+            tbUser.ContextMenu = BuildThemedTextContextMenu();
+            tbPort.ContextMenu = BuildThemedTextContextMenu();
+            pwdBox.ContextMenu = BuildThemedTextContextMenu();
+            pwdVisibleBox.ContextMenu = BuildThemedTextContextMenu();
+            tbKey.ContextMenu = BuildThemedTextContextMenu();
 
-            var err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
-            err.SetResourceReference(TextBlock.ForegroundProperty, "Error");
-            sp.Children.Add(err);
+            bool hostTouched = isEdit;
+            bool portTouched = isEdit;
+            Func<bool, Control> validateFields = delegate(bool forceRequired)
+            {
+                Control firstInvalid = null;
+
+                setRowHint(nameHint, null, "Muted");
+
+                string host = tbHost.Text.Trim();
+                if (string.IsNullOrEmpty(host))
+                {
+                    if (hostTouched || forceRequired)
+                    {
+                        setRowHint(hostHint, "请填写主机或 IP 地址", "Error");
+                        if (firstInvalid == null) firstInvalid = tbHost;
+                    }
+                    else setRowHint(hostHint, null, "Muted");
+                }
+                else if (!IsSafeSshHost(host))
+                {
+                    setRowHint(hostHint, "IP 或域名格式无效", "Error");
+                    if (firstInvalid == null) firstInvalid = tbHost;
+                }
+                else
+                {
+                    setRowHint(hostHint, null, "Muted");
+                }
+
+                string rawUser = tbUser.Text.Trim();
+                string user = string.IsNullOrEmpty(rawUser) ? "root" : rawUser;
+                if (string.IsNullOrEmpty(rawUser))
+                    setRowHint(userHint, null, "Muted");
+                else if (!IsSafeSshUser(user))
+                {
+                    setRowHint(userHint, "用户名格式无效", "Error");
+                    if (firstInvalid == null) firstInvalid = tbUser;
+                }
+                else
+                    setRowHint(userHint, null, "Muted");
+
+                string portText = tbPort.Text.Trim();
+                int portNum;
+                if (string.IsNullOrEmpty(portText))
+                {
+                    if (portTouched || forceRequired)
+                    {
+                        setRowHint(portHint, "请填写 1–65535 整数", "Error");
+                        if (firstInvalid == null) firstInvalid = tbPort;
+                    }
+                    else setRowHint(portHint, null, "Muted");
+                }
+                else if (!Int32.TryParse(portText, out portNum) || portNum < 1 || portNum > 65535)
+                {
+                    setRowHint(portHint, "须为 1–65535 整数", "Error");
+                    if (firstInvalid == null) firstInvalid = tbPort;
+                }
+                else
+                {
+                    setRowHint(portHint, null, "Muted");
+                }
+
+                string keyPath = tbKey.Text.Trim();
+                if (string.IsNullOrEmpty(keyPath))
+                {
+                    setRowHint(keyHint, null, "Muted");
+                }
+                else if (keyPath.IndexOf('"') >= 0 || keyPath.IndexOfAny(System.IO.Path.GetInvalidPathChars()) >= 0)
+                {
+                    setRowHint(keyHint, "路径包含非法字符", "Error");
+                    if (firstInvalid == null) firstInvalid = tbKey;
+                }
+                else if (!System.IO.File.Exists(keyPath))
+                {
+                    setRowHint(keyHint, "文件暂不存在（可先保存）", "Accent");
+                }
+                else
+                {
+                    setRowHint(keyHint, null, "Muted");
+                }
+
+                return firstInvalid;
+            };
+
+            tbName.TextChanged += (s, a) => { validateFields(false); };
+            tbHost.TextChanged += (s, a) => { hostTouched = true; validateFields(false); };
+            tbUser.TextChanged += (s, a) => { validateFields(false); };
+            tbPort.TextChanged += (s, a) => { portTouched = true; validateFields(false); };
+            tbKey.TextChanged += (s, a) => { validateFields(false); };
+            validateFields(false);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
             var cancelBtn = new Button { Content = "取消", MinWidth = 72, MinHeight = 32, Margin = new Thickness(0, 0, 8, 0) };
@@ -5554,33 +6178,22 @@ namespace RouterFirmwareInstaller
             cancelBtn.Click += (s, a) => { dlg.DialogResult = false; dlg.Close(); };
             okBtn.Click += (s, a) =>
             {
+                Control invalidCtrl = validateFields(true);
+                if (invalidCtrl != null)
+                {
+                    invalidCtrl.Focus();
+                    return;
+                }
                 string host = tbHost.Text.Trim();
                 string user = string.IsNullOrEmpty(tbUser.Text.Trim()) ? "root" : tbUser.Text.Trim();
-                int port;
-                if (!IsSafeSshHost(host))
-                {
-                    err.Text = "请输入有效的 IP 地址或域名。";
-                    err.Visibility = Visibility.Visible;
-                    return;
-                }
-                if (!IsSafeSshUser(user))
-                {
-                    err.Text = "SSH 用户名格式无效。";
-                    err.Visibility = Visibility.Visible;
-                    return;
-                }
-                if (!Int32.TryParse(tbPort.Text.Trim(), out port) || port < 1 || port > 65535)
-                {
-                    err.Text = "端口须为 1–65535 之间的整数。";
-                    err.Visibility = Visibility.Visible;
-                    return;
-                }
+                int port = Int32.Parse(tbPort.Text.Trim());
                 bool remember = chkRemember.IsChecked == true;
+                string currentPwd = showingPwd ? pwdVisibleBox.Text : pwdBox.Password;
                 string encPwd = "";
                 if (remember)
                 {
-                    if (!string.IsNullOrEmpty(pwdBox.Password))
-                        encPwd = SshDeviceService.ProtectPassword(pwdBox.Password);
+                    if (!string.IsNullOrEmpty(currentPwd))
+                        encPwd = SshDeviceService.ProtectPassword(currentPwd);
                     else if (isEdit && !string.IsNullOrEmpty(existing.EncryptedPassword))
                         encPwd = existing.EncryptedPassword;
                 }
@@ -5639,14 +6252,25 @@ namespace RouterFirmwareInstaller
             desc.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             sp.Children.Add(desc);
 
-            var lblIp = new TextBlock { Text = "可选：新 LAN 管理 IP", FontSize = 12, Margin = new Thickness(0, 0, 0, 4) };
+            var ipHeader = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+            var lblIp = new TextBlock { Text = "可选：新 LAN 管理 IP", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             lblIp.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-            sp.Children.Add(lblIp);
+            var ipErrHint = new TextBlock
+            {
+                FontSize = 11.5,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Visibility = Visibility.Collapsed
+            };
+            ipHeader.Children.Add(lblIp);
+            ipHeader.Children.Add(ipErrHint);
+            sp.Children.Add(ipHeader);
 
             var ipBorder = new Border
             {
                 CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(0),
+                BorderThickness = new Thickness(1),
                 BorderBrush = Brushes.Transparent,
                 Height = 34,
                 Margin = new Thickness(0, 0, 0, 10)
@@ -5689,12 +6313,80 @@ namespace RouterFirmwareInstaller
             };
             clearIpBtn.SetResourceReference(FrameworkElement.StyleProperty, "SearchClearButton");
             Grid.SetColumn(clearIpBtn, 1);
-            tbLanIp.TextChanged += (s, a) =>
+            TextBlock err = null;
+            Action validateLanIpLive = delegate
             {
-                bool hasText = !string.IsNullOrEmpty(tbLanIp.Text);
+                string raw = tbLanIp.Text;
+                string trimmed = raw.Trim();
+                bool hasText = !string.IsNullOrEmpty(raw);
                 ipHint.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
                 clearIpBtn.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+                if (string.IsNullOrEmpty(trimmed))
+                {
+                    if (hasText)
+                    {
+                        ipErrHint.Text = "不能只填空格";
+                        ipErrHint.ToolTip = "不能只填空格";
+                        ipErrHint.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+                        ipErrHint.Visibility = Visibility.Visible;
+                        ipBorder.SetResourceReference(Border.BorderBrushProperty, "Error");
+                    }
+                    else
+                    {
+                        ipErrHint.Text = "";
+                        ipErrHint.ToolTip = null;
+                        ipErrHint.Visibility = Visibility.Collapsed;
+                        ipBorder.BorderBrush = Brushes.Transparent;
+                        if (err != null && err.Text.StartsWith("LAN IP")) { err.Text = ""; err.Visibility = Visibility.Collapsed; }
+                    }
+                    return;
+                }
+                if (IsStrictUnicastIpv4(trimmed) && raw.Length == trimmed.Length)
+                {
+                    ipErrHint.Text = "";
+                    ipErrHint.ToolTip = null;
+                    ipErrHint.Visibility = Visibility.Collapsed;
+                    ipBorder.SetResourceReference(Border.BorderBrushProperty, "Success");
+                    if (err != null && err.Text.StartsWith("LAN IP")) { err.Text = ""; err.Visibility = Visibility.Collapsed; }
+                    return;
+                }
+                string reason = "格式无效";
+                if (raw.Any(Char.IsWhiteSpace))
+                    reason = "不能含空格或换行";
+                else if (trimmed.Any(c => (c < '0' || c > '9') && c != '.'))
+                    reason = "仅支持数字与英文 .";
+                else
+                {
+                    string[] parts = trimmed.Split('.');
+                    if (parts.Length != 4)
+                        reason = "需为 x.x.x.x 四段格式";
+                    else
+                    {
+                        bool badOctet = false;
+                        bool leadingZero = false;
+                        int[] vals = new int[4];
+                        for (int i = 0; i < 4; i++)
+                        {
+                            int v;
+                            if (parts[i].Length == 0 || !Int32.TryParse(parts[i], out v) || v < 0 || v > 255) { badOctet = true; break; }
+                            if (parts[i].Length > 1 && parts[i][0] == '0') { leadingZero = true; break; }
+                            vals[i] = v;
+                        }
+                        if (leadingZero) reason = "不能有前导 0";
+                        else if (badOctet) reason = "每段需为 0–255";
+                        else if (vals[0] == 0 || vals[0] == 127 || vals[0] >= 224 || (vals[0] == 169 && vals[1] == 254))
+                            reason = "属于保留地址";
+                        else if (vals[3] == 0 || vals[3] == 255)
+                            reason = "不能为网段/广播地址";
+                    }
+                }
+                ipErrHint.Text = reason;
+                ipErrHint.ToolTip = reason;
+                ipErrHint.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+                ipErrHint.Visibility = Visibility.Visible;
+                ipBorder.SetResourceReference(Border.BorderBrushProperty, "Error");
             };
+            tbLanIp.TextChanged += (s, a) => { validateLanIpLive(); };
             clearIpBtn.Click += (s, a) =>
             {
                 tbLanIp.Text = "";
@@ -5704,7 +6396,32 @@ namespace RouterFirmwareInstaller
             ipGrid.Children.Add(ipHint);
             ipGrid.Children.Add(clearIpBtn);
             ipBorder.Child = ipGrid;
-            sp.Children.Add(ipBorder);
+            ipBorder.Margin = new Thickness(0);
+            var ipRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            ipRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            ipRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(ipBorder, 0);
+            var ipGwBtn = new Button { Content = "当前网关", Height = 34, MinHeight = 34, Padding = new Thickness(8, 0, 8, 0), FontSize = 12, Margin = new Thickness(6, 0, 0, 0), ToolTip = "填入当前活动网卡的 IPv4 默认网关" };
+            ipGwBtn.SetResourceReference(FrameworkElement.StyleProperty, "Quiet");
+            Grid.SetColumn(ipGwBtn, 1);
+            ipGwBtn.Click += (s, a) =>
+            {
+                string gw = NetworkGatewayHelper.GetPrimaryIpv4Gateway();
+                if (string.IsNullOrEmpty(gw))
+                {
+                    ipErrHint.Text = "未检测到活动网关";
+                    ipErrHint.ToolTip = "未检测到活动网关";
+                    ipErrHint.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                    ipErrHint.Visibility = Visibility.Visible;
+                    return;
+                }
+                tbLanIp.Text = gw;
+                tbLanIp.Focus();
+                tbLanIp.CaretIndex = tbLanIp.Text.Length;
+            };
+            ipRow.Children.Add(ipBorder);
+            ipRow.Children.Add(ipGwBtn);
+            sp.Children.Add(ipRow);
 
             var chkEth0 = new CheckBox { Content = "默认 eth0 为 Wan 口（单网口自动跳过以防失联）", Margin = new Thickness(0, 0, 0, 6) };
             var chkHttps = new CheckBox { Content = "使用 https 访问后台（自动装证书并校验 443 后再开跳转）", Margin = new Thickness(0, 0, 0, 6) };
@@ -5734,7 +6451,7 @@ namespace RouterFirmwareInstaller
             sp.Children.Add(portRow);
             sp.Children.Add(chkOpenClash);
 
-            var err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
+            err = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
             err.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             sp.Children.Add(err);
 

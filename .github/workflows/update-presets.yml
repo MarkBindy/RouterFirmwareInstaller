@@ -51,6 +51,16 @@ jobs:
               'immortalwrt': {'downloads.immortalwrt.org'},
               'fanchmwrt': {'download.ttcoder.cn'},
           }
+          STRICT_WRITABLE_SOURCES = {'openwrt', 'istore', 'immortalwrt'}
+          WRITABLE_TYPES = {'combined', 'combined-efi', 'factory', 'board-image', 'sdcard'}
+          TRUSTED_LEVELS = {'upstream-sha256', 'signed-release'}
+          TRUSTED_SOURCES = {
+              'openwrt': {'openwrt-profiles-json', 'publisher-signature'},
+              'immortalwrt': {'immortalwrt-profiles-json', 'publisher-signature'},
+              'istore': {'istore-metadata', 'istore-sha256sum', 'publisher-signature'},
+              'fanchmwrt': {'fanchmwrt-files-json', 'publisher-signature'},
+          }
+          ALL_LEVELS = TRUSTED_LEVELS | {'unverified', 'invalid'}
           data = json.loads(Path('web/catalog.json').read_text(encoding='utf-8'))
           for key, allowed in ALLOW_HOSTS.items():
               src = data.get(key) or {}
@@ -62,6 +72,7 @@ jobs:
               assert len(devs) > 0, f'Source {key} has 0 devices'
               seen = set()
               missing_sha = 0
+              unverified_writable = 0
               total_imgs = 0
               for d in devs:
                   did = (d.get('target') or '', d.get('id') or '')
@@ -70,16 +81,37 @@ jobs:
                   for img in d.get('images') or []:
                       total_imgs += 1
                       sha = img.get('sha256') or ''
+                      level = img.get('verificationLevel') or ''
+                      dsrc = img.get('digestSource') or ''
+                      img_type = img.get('type') or ''
                       if sha:
                           assert re.fullmatch(r'[0-9a-f]{64}', sha), f'Invalid sha256 in {key}/{did}'
                       else:
                           missing_sha += 1
+                          if img_type in WRITABLE_TYPES:
+                              if key in STRICT_WRITABLE_SOURCES:
+                                  raise AssertionError(f'Writable image lacks trusted SHA-256: {key}/{did}/{img.get("name")}')
+                              unverified_writable += 1
+                      # Enforce cross-field consistency on official sources; skip strict blocking for third-party fanchmwrt.
+                      if key in STRICT_WRITABLE_SOURCES:
+                          assert level in TRUSTED_LEVELS, f'Invalid/untrusted verificationLevel {level!r} in {key}/{did}/{img.get("name")}'
+                          assert dsrc in TRUSTED_SOURCES[key], f'Unexpected digestSource {dsrc!r} in {key}/{did}/{img.get("name")}'
+                          assert re.fullmatch(r'[0-9a-f]{64}', sha), f'Trusted image missing sha256 in {key}/{did}/{img.get("name")}'
+                      elif level:
+                          assert level in ALL_LEVELS, f'Unknown verificationLevel {level!r} in {key}/{did}/{img.get("name")}'
+                          if level in ('unverified', 'invalid'):
+                              assert not sha, f'Unverified/invalid image unexpectedly carries sha256 in {key}/{did}/{img.get("name")}'
+                          elif level in TRUSTED_LEVELS:
+                              assert re.fullmatch(r'[0-9a-f]{64}', sha), f'Trusted image missing sha256 in {key}/{did}/{img.get("name")}'
+                              assert dsrc in TRUSTED_SOURCES[key], f'Unexpected digestSource {dsrc!r} in {key}/{did}/{img.get("name")}'
                       u = img.get('url')
                       if u:
                           p = urlparse(u)
                           assert p.scheme == 'https' and p.hostname in allowed and not p.fragment and not p.username, f'Invalid url {u}'
-              if missing_sha:
-                  print(f'::warning::{key}: {missing_sha}/{total_imgs} images lack upstream SHA-256')
+              if missing_sha and key in STRICT_WRITABLE_SOURCES:
+                  print(f'::warning::{key}: {missing_sha}/{total_imgs} images lack upstream SHA-256 ({unverified_writable} writable)')
+              elif missing_sha:
+                  print(f'::notice::{key}: {missing_sha}/{total_imgs} third-party images lack upstream SHA-256 ({unverified_writable} writable, compatibility preserved)')
           print('catalog.json validation PASSED')
           EOF
 

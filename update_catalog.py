@@ -150,7 +150,10 @@ def target_profiles(base, version, target):
             name, sha256 = image['name'], image['sha256']
             if not re.fullmatch(FILE_NAME, name) or not re.fullmatch('[a-f0-9]{64}', sha256):
                 raise ValueError(f'镜像文件名或摘要异常：{source}')
-            images.append({key: image[key] for key in ('name', 'sha256', 'type', 'filesystem', 'size') if key in image})
+            row_img = {key: image[key] for key in ('name', 'sha256', 'type', 'filesystem', 'size') if key in image}
+            row_img['verificationLevel'] = 'upstream-sha256'
+            row_img['digestSource'] = 'immortalwrt-profiles-json' if 'immortalwrt' in source else 'openwrt-profiles-json'
+            images.append(row_img)
         entries.append({'id': identifier, 'target': target, 'abi': abi,
                         'names': [title for title in titles if title] or [identifier],
                         'boards': profile.get('supported_devices', []), 'images': images})
@@ -194,7 +197,8 @@ def istore_entry(folder):
         image_type = 'combined-efi'
     elif name.endswith('-combined.img.gz'):
         image_type = 'combined'
-    image = {'name': name, 'sha256': sha_match[1].lower(), 'type': image_type, 'url': base + name,
+    image = {'name': name, 'sha256': sha_match[1].lower(), 'verificationLevel': 'upstream-sha256',
+             'digestSource': 'istore-metadata', 'type': image_type, 'url': base + name,
              'filesystem': 'squashfs' if '-squashfs' in name else '', 'version': version[1]}
     row = {'id': folder, 'source': source, 'status': 'indexed', 'sourceSha256': hashlib.sha256(raw).hexdigest()}
     entry = {'id': folder, 'target': target, 'names': [title], 'boards': boards, 'images': [image], 'source': base}
@@ -280,7 +284,8 @@ def istore_r4s_base(entry):
     match = re.fullmatch(r'([a-f0-9]{64})\s+((?:istoreos-(' + VERSION +
                          r'-\d{10})-r4s-1g-squashfs)\.img\.gz)', raw.decode().strip())
     if match:
-        entry['images'] = [{'name': match[2], 'sha256': match[1], 'type': 'factory', 'filesystem': 'squashfs',
+        entry['images'] = [{'name': match[2], 'sha256': match[1], 'verificationLevel': 'upstream-sha256',
+                            'digestSource': 'istore-sha256sum', 'type': 'factory', 'filesystem': 'squashfs',
                             'version': match[3], 'url': entry['source'] + match[2]}]
         return {'source': source, 'status': 'indexed', 'sourceSha256': hashlib.sha256(raw).hexdigest()}
     return {}
@@ -402,9 +407,25 @@ def _fanchmwrt_device(model, entry=None):
             img_type = 'combined-efi' if '-combined-efi' in nl else ('combined' if '-combined' in nl else ('sdcard' if 'sdcard' in nl else ('factory' if 'factory' in nl else ('sysupgrade' if 'sysupgrade' in nl else 'firmware'))))
             fs = 'squashfs (预扩容)' if '-expand-root-' in nl and 'squashfs' in nl else ('ext4 (预扩容)' if '-expand-root-' in nl and 'ext4' in nl else ('squashfs' if 'squashfs' in nl else ('ext4' if 'ext4' in nl else '')))
             ver_match = re.search(r'(\d+\.\d+\.\d+(?:-\d+\.\d+\.\d+)?)', name)
+            raw_sha = str(item.get('sha256') or '').strip().lower()
+            if not raw_sha:
+                sha256 = ''
+                verification_level = 'unverified'
+                digest_source = 'none'
+            elif re.fullmatch(r'[a-f0-9]{64}', raw_sha):
+                sha256 = raw_sha
+                verification_level = 'upstream-sha256'
+                digest_source = 'fanchmwrt-files-json'
+            else:
+                print(f'WARN: invalid upstream sha256 for fanchmwrt/{model}/{name}', flush=True)
+                sha256 = ''
+                verification_level = 'invalid'
+                digest_source = 'invalid-upstream'
             entry_img = {
                 'name': name,
-                'sha256': str(item.get('sha256') or '').lower(),
+                'sha256': sha256,
+                'verificationLevel': verification_level,
+                'digestSource': digest_source,
                 'type': img_type,
                 'url': _fanchmwrt_image_url(model, name, oaf=oaf),
                 'filesystem': fs,

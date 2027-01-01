@@ -159,11 +159,31 @@ namespace RouterFirmwareInstaller
                     VerifyPhysicalDisk(exclusive, disk);
                     using (var target = new FileStream(exclusive, FileAccess.ReadWrite, disk.Sector, false))
                     {
-                        RawMedia.WriteAndVerify(image, target, disk.Size, digest, () =>
+                        try
                         {
-                            target.Flush();
-                            if (!FlushFileBuffers(exclusive)) throw new Win32Exception();
-                        }, progress);
+                            RawMedia.WriteAndVerify(image, target, disk.Size, digest, () =>
+                            {
+                                target.Flush();
+                                if (!FlushFileBuffers(exclusive)) throw new Win32Exception();
+                            }, progress);
+                        }
+                        catch (Win32Exception failure)
+                        {
+                            if (IsDeviceDisconnected(failure.NativeErrorCode))
+                                throw new IOException("写入或校验过程中目标介质已断开。请勿拔出仍在工作的设备，检查连接后重新制作。", failure);
+                            if (IsDeviceIoFailure(failure.NativeErrorCode))
+                                throw new IOException("写入或校验过程中发生存储介质 I/O 错误（错误码 " + failure.NativeErrorCode + "）。请更换读卡器、数据线或介质后重试。", failure);
+                            throw;
+                        }
+                        catch (IOException failure)
+                        {
+                            int win32Code = failure.HResult & 0xFFFF;
+                            if (IsDeviceDisconnected(win32Code))
+                                throw new IOException("写入或校验过程中目标介质已断开。请勿拔出仍在工作的设备，检查连接后重新制作。", failure);
+                            if (IsDeviceIoFailure(win32Code))
+                                throw new IOException("写入或校验过程中发生存储介质 I/O 错误（错误码 " + win32Code + "）。请更换读卡器、数据线或介质后重试。", failure);
+                            throw;
+                        }
                         Release(locked);
                         uint ignored;
                         if (!DeviceIoControl(exclusive, DiskUpdate, null, 0, null, 0, out ignored, IntPtr.Zero))
@@ -172,6 +192,20 @@ namespace RouterFirmwareInstaller
                 }
             }
             finally { Release(locked); }
+        }
+
+        private static bool IsDeviceDisconnected(int win32ErrorCode)
+        {
+            // 21 = ERROR_NOT_READY, 433 = ERROR_NO_SUCH_DEVICE, 1167 = ERROR_DEVICE_NOT_CONNECTED
+            return win32ErrorCode == 21 || win32ErrorCode == 433 || win32ErrorCode == 1167;
+        }
+
+        private static bool IsDeviceIoFailure(int win32ErrorCode)
+        {
+            // 6 = ERROR_INVALID_HANDLE, 23 = ERROR_CRC, 31 = ERROR_GEN_FAILURE,
+            // 1110 = ERROR_MEDIA_CHANGED, 1117 = ERROR_IO_DEVICE
+            return win32ErrorCode == 6 || win32ErrorCode == 23 || win32ErrorCode == 31 ||
+                win32ErrorCode == 1110 || win32ErrorCode == 1117;
         }
 
         private static void VerifyPhysicalDisk(SafeFileHandle physical, MediaDisk disk)

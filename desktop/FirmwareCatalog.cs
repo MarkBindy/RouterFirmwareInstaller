@@ -43,7 +43,34 @@ namespace RouterFirmwareInstaller
                     catalog.fanchmwrt.devices = new FirmwareDevice[0];
                 catalog.fanchmwrt.Identify("FanchmWrt", "download.ttcoder.cn", "https://download.ttcoder.cn/",
                     "默认后台 192.168.1.1 · 账号 root · 密码因版本而异（常见无密码或 password）· 多网口通常 eth0=LAN、eth1=WAN（因设备而异）· 按需扩容");
+                NormalizeLegacyOfficialDigests(catalog.openwrt, "openwrt-profiles-json");
+                NormalizeLegacyOfficialDigests(catalog.istore, "istore-metadata");
+                NormalizeLegacyOfficialDigests(catalog.immortalwrt, "immortalwrt-profiles-json");
                 return catalog;
+            }
+        }
+
+        private static void NormalizeLegacyOfficialDigests(FirmwareSource source, string defaultDigestSource)
+        {
+            if (source == null || source.devices == null) return;
+            for (int i = 0; i < source.devices.Length; i++)
+            {
+                var device = source.devices[i];
+                if (device == null || device.images == null) continue;
+                for (int j = 0; j < device.images.Length; j++)
+                {
+                    var img = device.images[j];
+                    if (img == null) continue;
+                    // Upgrade only legacy official-source records missing metadata while preserving explicit levels.
+                    if (String.IsNullOrEmpty(img.verificationLevel) &&
+                        !String.IsNullOrEmpty(img.sha256) &&
+                        Regex.IsMatch(img.sha256, @"\A[a-f0-9]{64}\z", RegexOptions.IgnoreCase))
+                    {
+                        img.verificationLevel = "upstream-sha256";
+                        if (String.IsNullOrEmpty(img.digestSource))
+                            img.digestSource = defaultDigestSource;
+                    }
+                }
             }
         }
     }
@@ -218,11 +245,47 @@ namespace RouterFirmwareInstaller
     {
         public string name { get; set; }
         public string sha256 { get; set; }
+        public string verificationLevel { get; set; }
+        public string digestSource { get; set; }
         public string type { get; set; }
         public string filesystem { get; set; }
         public string url { get; set; }
         public string version { get; set; }
         public long size { get; set; }
+
+        private static readonly string[] TrustedVerificationLevels = { "upstream-sha256", "signed-release" };
+        private static readonly string[] TrustedDigestSources =
+        {
+            "openwrt-profiles-json", "immortalwrt-profiles-json",
+            "istore-metadata", "istore-sha256sum",
+            "fanchmwrt-files-json", "publisher-signature"
+        };
+
+        internal bool HasTrustedPublisherDigest
+        {
+            get
+            {
+                if (String.IsNullOrEmpty(sha256) || !Regex.IsMatch(sha256, @"\A[a-f0-9]{64}\z", RegexOptions.IgnoreCase))
+                    return false;
+                if (String.IsNullOrEmpty(verificationLevel) ||
+                    !TrustedVerificationLevels.Contains(verificationLevel, StringComparer.OrdinalIgnoreCase))
+                    return false;
+                if (String.IsNullOrEmpty(digestSource) ||
+                    !TrustedDigestSources.Contains(digestSource, StringComparer.OrdinalIgnoreCase))
+                    return false;
+                return true;
+            }
+        }
+
+        internal string EffectiveVerificationLevel
+        {
+            get
+            {
+                if (HasTrustedPublisherDigest) return verificationLevel;
+                if (!String.IsNullOrEmpty(verificationLevel)) return verificationLevel;
+                return "unverified";
+            }
+        }
 
         internal bool IsDiskImage
         {

@@ -51,20 +51,18 @@ namespace RouterFirmwareInstaller
         {
             Uri url = source.ImageUri(device, image);
             string output = Path.Combine(directory, image.name);
-            if (localFile == null && File.Exists(output) && !String.IsNullOrEmpty(image.sha256))
+            if (localFile == null && File.Exists(output) && image.HasTrustedPublisherDigest)
             {
                 if (String.Equals(await Task.Run(() => HashFile(output), cancellation), image.sha256, StringComparison.OrdinalIgnoreCase))
                 {
                     progress.Report(100);
                     return output;
                 }
-                File.Delete(output);
+                TryDeleteFile(output);
             }
             foreach (string stale in Directory.GetFiles(directory, "*.part"))
             {
-                try { File.Delete(stale); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                TryDeleteFile(stale);
             }
             string partial = output + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
             try
@@ -91,7 +89,7 @@ namespace RouterFirmwareInstaller
             }
             finally
             {
-                if (File.Exists(partial)) File.Delete(partial);
+                TryDeleteFile(partial);
             }
         }
 
@@ -171,7 +169,7 @@ namespace RouterFirmwareInstaller
                 }
                 sha.TransformFinalBlock(new byte[0], 0, 0);
                 if (written == 0 || (length.HasValue && written != length.Value) || (image.size > 0 && written != image.size) ||
-                    (!String.IsNullOrEmpty(image.sha256) && !String.Equals(ToHex(sha.Hash), image.sha256, StringComparison.OrdinalIgnoreCase)))
+                    (image.HasTrustedPublisherDigest && !String.Equals(ToHex(sha.Hash), image.sha256, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("SHA-256 校验失败，文件与所选官方镜像不符。");
             }
         }
@@ -191,7 +189,7 @@ namespace RouterFirmwareInstaller
             }
             catch
             {
-                if (File.Exists(path)) File.Delete(path);
+                TryDeleteFile(path);
                 throw;
             }
         }
@@ -247,10 +245,21 @@ namespace RouterFirmwareInstaller
                 }
                 catch
                 {
-                    if (File.Exists(path)) File.Delete(path);
+                    TryDeleteFile(path);
                     throw;
                 }
             }, cancellation);
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return;
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         internal static string HashFile(string path)

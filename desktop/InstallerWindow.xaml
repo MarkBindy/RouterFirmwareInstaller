@@ -438,7 +438,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Selected}" />
+                <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Hover}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
@@ -450,7 +450,7 @@
                   <Condition Property="IsChecked" Value="True" />
                   <Condition Property="IsMouseOver" Value="True" />
                 </MultiTrigger.Conditions>
-                <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Selected}" />
+                <Setter TargetName="TabBg" Property="Background" Value="{DynamicResource Hover}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </MultiTrigger>
             </ControlTemplate.Triggers>
@@ -471,13 +471,21 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Selected}" />
+                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Hover}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Hover}" />
                 <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
               </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsChecked" Value="True" />
+                  <Condition Property="IsMouseOver" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Hover}" />
+                <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
+              </MultiTrigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Tab" Property="Background" Value="{DynamicResource Pressed}" />
               </Trigger>
@@ -637,6 +645,7 @@
     <Style x:Key="InputField" TargetType="Control">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="Padding" Value="8,6" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
       <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
@@ -645,8 +654,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Control">
-            <Border CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="0">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="0" Padding="0" Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
             </Border>
           </ControlTemplate>
         </Setter.Value>
@@ -666,6 +675,7 @@
     <Style x:Key="TerminalEditorInput" TargetType="Control">
       <Setter Property="MinHeight" Value="36" />
       <Setter Property="Padding" Value="8,6" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
       <Setter Property="Background" Value="{DynamicResource EditorSurface}" />
@@ -674,8 +684,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Control">
-            <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+            <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="0">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="0" Padding="0" Focusable="False" HorizontalAlignment="Stretch" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
             </Border>
           </ControlTemplate>
         </Setter.Value>
@@ -902,6 +912,45 @@
                   <Grid Grid.Row="1" Background="Transparent" x:Name="SshDeviceListHost">
                     <ListBox x:Name="SshDeviceList" Background="Transparent" BorderThickness="0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                      <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                          <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                          <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                          <Setter Property="Background" Value="Transparent" />
+                          <Setter Property="BorderBrush" Value="Transparent" />
+                          <Setter Property="Padding" Value="10,8" />
+                          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                          <Setter Property="Cursor" Value="Hand" />
+                          <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                          <Setter Property="Template">
+                            <Setter.Value>
+                              <ControlTemplate TargetType="ListBoxItem">
+                                <Border x:Name="Row" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8" Padding="{TemplateBinding Padding}" Margin="3,3,4,3">
+                                  <Grid>
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                                    <Path x:Name="SelectedMark" Data="M 0,4 L 4,8 L 11,0" Stroke="{DynamicResource Accent}" StrokeThickness="2"
+                                          Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                  </Grid>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                  <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource SshDeviceSelected}" />
+                                    <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
+                                  </Trigger>
+                                  <MultiTrigger>
+                                    <MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True" /><Condition Property="IsEnabled" Value="True" /></MultiTrigger.Conditions>
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}" />
+                                  </MultiTrigger>
+                                  <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                    <Setter TargetName="Row" Property="Opacity" Value="0.62" />
+                                  </Trigger>
+                                </ControlTemplate.Triggers>
+                              </ControlTemplate>
+                            </Setter.Value>
+                          </Setter>
+                        </Style>
+                      </ListBox.ItemContainerStyle>
                       <ListBox.ItemTemplate>
                         <DataTemplate>
                           <DockPanel LastChildFill="True" Margin="2,2">
@@ -919,11 +968,11 @@
                         </DataTemplate>
                       </ListBox.ItemTemplate>
                       <ListBox.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu x:Name="SshDeviceContextMenu">
                           <MenuItem x:Name="SshMenuConnect" Header="连接" />
                           <MenuItem x:Name="SshMenuEdit" Header="编辑设备…" />
                           <MenuItem x:Name="SshMenuCopyIp" Header="复制 IP" />
-                          <Separator />
+                          <Separator x:Name="SshMenuSep" />
                           <MenuItem x:Name="SshMenuDelete" Header="移除设备…" />
                           <MenuItem x:Name="SshMenuAdd" Header="添加设备…" />
                         </ContextMenu>
@@ -1101,7 +1150,7 @@
                         </DockPanel>
                         <DockPanel Grid.Row="1" Margin="2,0,2,6">
                           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button x:Name="TerminalInitScriptButton" Content="初始化脚本" Background="{DynamicResource Selected}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" MinHeight="28" Padding="11,3" FontSize="13" Margin="0,0,6,0"
+                            <Button x:Name="TerminalInitScriptButton" Content="初始化脚本" Style="{StaticResource Primary}" MinHeight="28" Padding="11,3" FontSize="13" Margin="0,0,6,0"
                                     ToolTip="打开开机后安全初始化选项（一键执行 / 仅预检 / 复制脚本）" />
                             <Button x:Name="TerminalQuickCmdButton" Content="快捷命令 ▾" Background="{DynamicResource Inset}" MinHeight="28" Padding="9,3" FontSize="12" Margin="0,0,6,0"
                                     ToolTip="打开快捷命令与已收藏命令菜单" />
@@ -1390,8 +1439,8 @@
                   <Button x:Name="PluginInstallButton" Content="终端一键安装 (0)" Style="{StaticResource Primary}" MinWidth="154" VerticalAlignment="Center" Margin="0,0,8,4" />
                   <Button x:Name="PluginPreflightButton" Content="仅预检冲突与空间" ToolTip="本地离线检查当前已勾选插件清单：汇总官方源/第三方源/内置/高危数量、互斥冲突与预估空间（不连接路由器）" VerticalAlignment="Center" Margin="0,0,8,4" />
                   <Button x:Name="PluginCopyButton" Content="复制安装脚本" VerticalAlignment="Center" Margin="0,0,8,4" />
-                  <Button x:Name="PluginProbeButton" Content="探测环境" Style="{StaticResource Quiet}" ToolTip="只读连接路由器，查看 apk/opkg、CPU 架构、系统版本、剩余空间与内存（不改动配置）" VerticalAlignment="Center" Margin="0,0,6,4" />
-                  <Button x:Name="PluginClearButton" Content="清空已选" Style="{StaticResource Quiet}" VerticalAlignment="Center" Margin="0,0,0,4" />
+                  <Button x:Name="PluginProbeButton" Content="探测环境" ToolTip="只读连接路由器，查看 apk/opkg、CPU 架构、系统版本、剩余空间与内存（不改动配置）" VerticalAlignment="Center" Margin="0,0,6,4" />
+                  <Button x:Name="PluginClearButton" Content="清空已选" Style="{StaticResource Quiet}" Background="{DynamicResource Hover}" Foreground="{DynamicResource AccentHover}" BorderThickness="0" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,0,4" />
                 </WrapPanel>
                 <TextBlock x:Name="PluginFeedback" Style="{StaticResource SecondaryText}" FontSize="12.5"
                            TextTrimming="CharacterEllipsis" Margin="0,4,0,0" MaxHeight="36" TextWrapping="NoWrap"
@@ -1568,7 +1617,7 @@
                                 <TextBlock x:Name="PppoeUserErr" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
                               </StackPanel>
                               <Grid>
-                                <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" Height="40" Padding="8,4" AutomationProperties.Name="运营商宽带账号"
+                                <TextBox x:Name="PppoeUser" Style="{StaticResource InputField}" Height="40" Padding="8,4,4,4" AutomationProperties.Name="运营商宽带账号"
                                          CaretBrush="{DynamicResource Accent}" SelectionBrush="{DynamicResource HoverStroke}" />
                                 <TextBlock x:Name="PppoeUserHint" Text="运营商宽带账号" Style="{StaticResource SecondaryText}" FontSize="13" Margin="10,0,10,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" />
                               </Grid>

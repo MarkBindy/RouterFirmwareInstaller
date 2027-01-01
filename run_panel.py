@@ -12,11 +12,13 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error('--port 必须在 0 到 65535 之间。')
     public = Path(__file__).resolve().parent / 'web'
     handler = partial(SimpleHTTPRequestHandler, directory=str(public))
     try:
         server = ThreadingHTTPServer(('127.0.0.1', args.port), handler)
-    except (OSError, OverflowError) as error:
+    except (OSError, OverflowError, ValueError) as error:
         parser.exit(1, f'无法打开本地面板：{error}\n可通过 --port 8766 指定另一个端口。\n')
     with server:
         url = f'http://127.0.0.1:{server.server_port}/'
